@@ -1,0 +1,5 @@
+# secret keys: never push these
+config.js
+
+# macOS
+.DS_Store

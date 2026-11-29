@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Be the paint — Corina Chen</title>
+
+    <!-- Three folders deep, so three levels up to the stylesheet -->
+    <link rel="stylesheet" href="../../../style.css" />
+    <script src="../../../stars.js" defer></script>
+
+    <!-- p5.js and ml5.js, same as Lab 06 -->
+    <script src="https://cdn.jsdelivr.net/npm/p5@2.3.3/lib/p5.min.js"></script>
+    <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
+
+    <style>
+      /* only the form bits — everything else comes from style.css */
+      #wish,
+      #send {
+        display: block;
+        width: 100%;
+        max-width: 40rem;
+        margin-bottom: 12px;
+        font: inherit;
+        padding: 8px 12px;
+        color: var(--ink);
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+      #send {
+        cursor: pointer;
+        color: #000;
+        background: var(--beige);
+        border-color: var(--beige);
+      }
+      #send:hover {
+        background: var(--beige-dark);
+        border-color: var(--beige-dark);
+      }
+      #send:disabled {
+        opacity: 0.5;
+        cursor: wait;
+      }
+      /* same width as the canvas (640px), centered under it */
+      #status {
+        max-width: 640px;
+        margin-left: auto;
+        margin-right: auto;
+        padding: 12px;
+        text-align: center;
+        white-space: pre-wrap;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.04);
+      }
+      /* the screenshot in the notes */
+      .screenshot {
+        display: block;
+        max-width: 100%;
+        width: 640px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+      .caption {
+        color: var(--muted);
+        font-size: 15px;
+      }
+      /* the prompt in the notes */
+      .prompt {
+        max-width: 40rem;
+        padding: 12px;
+        font-size: 14px;
+        white-space: pre-wrap;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.04);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <a class="site-name" href="../../../index.html"
+        ><img src="../../../images/assets/logo.png" alt="Corina Chen"
+      /></a>
+      <nav>
+        <a href="../../../index.html">Home</a>
+        <a href="../../index.html">Projects</a>
+      </nav>
+    </header>
+
+    <main>
+      <a class="back" href="../index.html">BACK</a>
+
+      <h1>Be the paint</h1>
+      <p class="tagline">Lab 09 &middot; Wish for a world</p>
+
+      <p>
+        Stand in front of the camera and say what world you want behind you. The
+        AI decides the sky, the sun or moon, the clouds, the mountains, the
+        grass and the weather.
+      </p>
+
+      <input
+        id="wish"
+        placeholder="Your wish (a sad rainy Monday / a pink dream)"
+      />
+      <button id="send">Make my world</button>
+
+      <!-- The canvas p5 creates gets placed right here. -->
+      <div id="sketch-holder"></div>
+
+      <pre id="status">Type a wish and press Enter.</pre>
+
+      <h2>Notes</h2>
+      <p><em>To be the paint or not to be, that is the question.</em></p>
+
+      <h3>Screenshot</h3>
+      <img
+        class="screenshot"
+        src="screenshot.png"
+        alt="Be the paint: I wished for 'A sad Wednesday' and the AI painted a grey, rainy world behind me called 'Grey Evening Shadows'."
+      />
+      <p class="caption">
+        I write: A sad Wednesday. The AI painter made a grey, rainy world and
+        called it "Grey Evening Shadows".
+      </p>
+
+      <h3>Model</h3>
+      <p>
+        <code>gemma3:4b</code>, running on my own computer with
+        <strong>Ollama</strong>.
+      </p>
+
+      <h3>My prompt</h3>
+      <pre class="prompt">
+You are a amazing painter. A person stands in front of a camera and makes a wish for the world behind them.
+
+Rules:
+- If the wish names a color for a part (sky, sun, moon, clouds, mountains, grass), that part MUST be that color.
+- Every other color matches the mood of the wish.
+- Every color is a plain hex string like &quot;#123456&quot;.
+
+Example wish: &quot;yellow grass at night&quot;
+Example answer:
+{&quot;title&quot;: &quot;Golden Midnight Meadow&quot;, &quot;skyTop&quot;: &quot;#0b1033&quot;, &quot;skyBottom&quot;: &quot;#2a2f6b&quot;, &quot;sunOrMoon&quot;: &quot;moon&quot;, &quot;sunMoonColor&quot;: &quot;#faf138&quot;, &quot;cloudColor&quot;: &quot;#5a5f8a&quot;, &quot;mountainColor&quot;: &quot;#1c2347&quot;, &quot;grassColor&quot;: &quot;#f2d22e&quot;, &quot;weather&quot;: &quot;fireflies&quot;}
+
+Now the real wish: &quot;${wish}&quot;
+Answer with ONLY one JSON object with the same keys, no other words.
+weather is one of &quot;rain&quot;, &quot;snow&quot;, &quot;fireflies&quot;, &quot;none&quot;.
+Do not use markdown. Do not use backticks. Start your answer with { and end with }.</pre
+      >
+
+      <h3>What the model did well, and what surprised me</h3>
+      <p>
+        The model really understood mood: a sad wish turned the whole world
+        grey, and "a sad rainy Monday" came with rain too. I only gave it one
+        example answer, "Golden Midnight Meadow", and it learned that style and
+        made its own creative names,like Quartz Peaks" for a pink mountain. What
+        surprised me most is how much a small model can create and play with the
+        pieces that I have invented for it.
+      </p>
+
+      <h3>Ollama compared to OpenRouter</h3>
+      <p>
+        Compared to OpenRouter, Ollama felt more private and more in my control.
+        The model built the world only from the pieces I had already set up for
+        it. With gemma3:1b, the answer was often right, but it sometimes wrapped
+        it in extra ```json or ignored parts of my prompt. gemma3:4b was smarter
+        with a stricter prompt ("Do not use backticks. Start your answer with {
+        and end with }"), it answered with clean JSON.
+      </p>
+
+      <p>
+        The git repo:
+        <a
+          href="https://github.com/corinacc/Corina-Website/tree/main/projects/iat-806/lab-09"
+          >Lab09</a
+        >
+      </p>
+    </main>
+
+    <script src="ollama.js"></script>
+
+    <script src="sketch.js"></script>
+    <script src="agent.js"></script>
+  </body>
+</html>

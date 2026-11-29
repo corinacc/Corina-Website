@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Nutrition Consultant</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- Everything you see is fixed on the screen.
+         Scrolling the page only changes the paper on the right. -->
+    <div class="app">
+      <!-- BACK on the left, the title next to it -->
+      <div class="titleRow">
+        <a class="back" href="../index.html">BACK</a>
+        <h1>AI Nutrition Consultant</h1>
+      </div>
+
+      <div class="columns">
+        <!-- LEFT: the chatbot -->
+        <div class="chatPane">
+          <div class="chat" id="chat">
+            <div class="msg ai">
+              <span class="who">AI</span>Hi! Ask me what to eat or take. I'll
+              find real research and tell you what to do.
+            </div>
+          </div>
+          <div class="composer">
+            <input
+              id="question"
+              type="text"
+              placeholder="Should I take 100 apple a day?"
+              autocomplete="off"
+            />
+            <button id="send" title="Send">↑</button>
+          </div>
+        </div>
+
+        <!-- RIGHT: the paper -->
+        <div class="stage" id="stage">
+          <div class="paper" id="paper">
+            <div class="empty">The research paper will appear here.</div>
+          </div>
+          <div class="finalLine" id="finalLine"></div>
+          <!-- where the advice came from: shows up under the final sentence -->
+          <div class="finalSource" id="finalSource"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- invisible and tall: it only gives the page something to scroll -->
+    <div id="scroller"></div>
+
+    <!-- my key (not on GitHub), then all the JavaScript -->
+    <script src="config.js"></script>
+    <script src="agent.js"></script>
+  </body>
+</html>

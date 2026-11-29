@@ -1,0 +1,218 @@
+/* AI Nutrition Consultant: all the page styles */
+
+:root {
+  --ink: #1d2329;
+  --muted: #6b7480;
+  --line: #e3e1da;
+  --green: #0b5d3b;
+  --keep: #e0452b; /* orange-red: the words the AI keeps */
+  --bg: #f6f5f1;
+}
+* { box-sizing: border-box; }
+body {
+  font-family: Inter, system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+h1 { margin: 0 0 4px; font-size: 22px; }
+.sub { margin: 0 0 16px; color: var(--muted); font-size: 13.5px; }
+input, button, select { font: inherit; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--line); }
+.row { display: flex; gap: 8px; }
+#question { flex: 1; }
+button { cursor: pointer; background: #fff; }
+#send { background: #1fa96b; color: #fff; border: 0; font-weight: 600; }
+button:disabled { opacity: 0.5; cursor: wait; }
+
+/* ---------- stage: the whole article fits in one box ---------- */
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.paper {
+  position: absolute;
+  inset: 0;
+  padding: 26px 34px;
+  font-family: Newsreader, Georgia, serif;
+  line-height: 1.55;
+  overflow: hidden;
+}
+/* authority line above the title: study type · journal · year · authors */
+.paper .authority {
+  font: 600 0.6em Inter, sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--green);
+  margin: 0 0 0.5em;
+  transition: opacity 2s;
+}
+.paper h2 { font-size: 1.35em; line-height: 1.25; margin: 0 0 0.6em; transition: opacity 2s; }
+.paper h3 {
+  font: 600 0.62em Inter, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0.7em 0 0.15em;
+  transition: opacity 1.5s;
+}
+.paper p { margin: 0; }
+.paper .faded { opacity: 0; }
+
+/* ---------- floating words 漂浮游动 ---------- */
+.w {
+  display: inline-block;
+  animation: swim var(--sd) ease-in-out var(--sdl) infinite alternate;
+}
+@keyframes swim {
+  from { transform: translate(calc(var(--ax) * -1), calc(var(--ay) * -1)) rotate(calc(var(--ar) * -1)); }
+  to   { transform: translate(var(--ax), var(--ay)) rotate(var(--ar)); }
+}
+/* inner span handles the fade, outer span handles the floating */
+.t {
+  display: inline-block;
+  transition: opacity 1.8s ease, transform 2.2s ease, filter 1.8s ease;
+}
+/* ---------- fade away over time 随时间消失 ---------- */
+.w.gone .t {
+  opacity: 0;
+  transform: translate(var(--gx), -38px);
+  filter: blur(3px);
+}
+/* ---------- the words the AI keeps: bold orange-red 加粗橙红色 ---------- */
+.w.red .t { color: var(--keep); font-weight: 700; }
+.w.lifted { visibility: hidden; }
+
+/* ---------- the kept words become one sentence ---------- */
+.clone {
+  position: absolute;
+  font-family: Newsreader, Georgia, serif;
+  font-weight: 700;
+  color: var(--keep);
+  line-height: 1.25;
+  white-space: pre;
+  transform-origin: top left;
+  transition: transform 2.2s cubic-bezier(0.3, 0.7, 0.2, 1);
+  z-index: 3;
+}
+.finalLine {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  width: min(84%, 820px);
+  text-align: center;
+  font: 700 30px/1.25 Newsreader, Georgia, serif;
+  color: var(--keep);
+  opacity: 0;
+  transition: opacity 0.6s;
+  pointer-events: none;
+}
+.finalLine.on { opacity: 1; }
+
+
+/* ---------- the layout: everything is fixed on the screen ----------
+   title on top; below it, the chatbot on the left and the paper on the right.
+   The page scrolls (thanks to #scroller), but only the paper changes. */
+body { max-width: none; }
+.app {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  z-index: 1;
+}
+.columns {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) 1fr; /* chat | paper */
+  gap: 16px;
+}
+/* invisible: only makes the page tall. 0 until there is a paper */
+#scroller { height: 0; }
+
+/* ---------- left: the chatbot ---------- */
+.chatPane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px;
+}
+.chat { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.msg { max-width: 88%; padding: 10px 14px; font-size: 14px; line-height: 1.45; border-radius: 18px; }
+.msg.user { align-self: flex-end; background: #1fa96b; color: #fff; border-bottom-right-radius: 5px; }
+.msg.ai { align-self: flex-start; background: var(--bg); border-bottom-left-radius: 5px; }
+.msg.ai .who { display: block; font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 3px; }
+.msg.ai .advice { display: block; font-family: Newsreader, Georgia, serif; font-weight: 600; font-size: 17px; color: var(--keep); }
+.msg.ai .source { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.msg.ai .source a { color: var(--ink); }
+.msg.err { color: #c2412d; }
+.composer { display: flex; gap: 8px; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 5px 5px 5px 16px; }
+.composer input { flex: 1; min-width: 0; border: 0; padding: 8px 0; outline: none; background: transparent; }
+.composer button { border-radius: 999px; width: 38px; height: 38px; padding: 0; font-size: 18px; }
+[hidden] { display: none !important; }
+
+/* ---------- right: the paper ---------- */
+.empty { color: var(--muted); font: 14px Inter, sans-serif; text-align: center; padding-top: 22%; }
+
+/* the source, under the final sentence, after the words have landed */
+.finalSource {
+  position: absolute;
+  left: 50%;
+  top: 72%;
+  transform: translateX(-50%);
+  width: min(84%, 820px);
+  text-align: center;
+  font: 12.5px/1.5 Inter, sans-serif;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.8s 0.4s;
+  pointer-events: none;
+}
+.finalSource.on { opacity: 1; pointer-events: auto; }
+.finalSource a { color: var(--ink); }
+
+/* phone: chat on top, paper below */
+@media (max-width: 760px) {
+  .columns { grid-template-columns: 1fr; grid-template-rows: 38% 1fr; }
+}
+
+/* BACK button: same look as the one on the rest of my site */
+.back {
+  display: inline-block;
+  margin-bottom: 1.2rem;
+  padding: 0.4rem 1rem;
+  border: 1px solid #f0df9c;
+  border-radius: 999px;
+  background: #f0df9c;
+  color: #000;
+  text-decoration: none;
+  font-size: 0.95rem;
+  font-weight: bold;
+  letter-spacing: 0.05em;
+  transition: background 0.2s, border-color 0.2s;
+}
+.back:hover { background: #c9a84e; border-color: #c9a84e; }
+
+/* BACK on the left, the title right next to it, on one line */
+.titleRow { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.titleRow .back { margin-bottom: 0; }
+.titleRow h1 { margin: 0; }
