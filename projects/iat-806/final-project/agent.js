@@ -1158,16 +1158,34 @@ function addMessage(who, html) {
 let lastReply = null;
 let lastSummary = "";
 
+/* ---------- the API key ----------
+   On my computer it comes from config.js (not on GitHub).
+   Online, the visitor types their own key in the box. The browser remembers it
+   (only on this visitor's computer), so they don't have to type it again. */
+const HAS_CONFIG_KEY = typeof OPENROUTER_KEY !== "undefined" && !!OPENROUTER_KEY;
+// a key typed in the box comes first; if the box is empty, use config.js
+function getKey() {
+  const typed = $("key").value.trim();
+  try {
+    if (typed) localStorage.setItem("openrouterKey", typed);
+  } catch (e) {} // private window: just don't remember it
+  return typed || (HAS_CONFIG_KEY ? OPENROUTER_KEY : "");
+}
+try {
+  $("key").value = localStorage.getItem("openrouterKey") || "";
+} catch (e) {}
+if (HAS_CONFIG_KEY) $("key").placeholder = "OpenRouter API key (using config.js now)";
+
 async function ask() {
   if ($("send").disabled) return; // already answering
   const question = $("question").value.trim();
   if (!question) return;
-  // the key comes from config.js
-  if (typeof OPENROUTER_KEY === "undefined" || !OPENROUTER_KEY) {
-    addMessage("ai err", "I can't find the API key. Put it in config.js.");
+  const key = getKey();
+  if (!key) {
+    addMessage("ai err", "Please put your OpenRouter API key in the box below first.");
+    $("key").focus();
     return;
   }
-  const key = OPENROUTER_KEY;
 
   // the previous answer becomes its short version
   if (lastReply) lastReply.innerHTML = lastSummary;
