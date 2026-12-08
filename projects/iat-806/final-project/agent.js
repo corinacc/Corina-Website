@@ -1,85 +1,26 @@
 // agent.js
-// Scroll version: question -> AI keywords -> real paper (full text from Europe PMC, or an abstract;
-// if none, the AI writes one) -> AI advice from the paper's own words
-// -> words fade as you scroll -> only the orange-red advice words stay.
+//  question -> AI keywords -> search 7 open reousrce and 4 health website，
+// if none, the AI writes one -> AI advice from the paper's own words
+// -> words fade as you scroll -> only the red advice words stay.
 
-// Every paper is sorted into these six parts, in this order on the page
-const ORDER = ["abstract", "introduction", "methods", "results", "discussion", "conclusion"];
-const LABEL = {
-  abstract: "Abstract",
-  introduction: "Introduction",
-  methods: "Methods",
-  results: "Results",
-  discussion: "Discussion",
-  conclusion: "Conclusion",
-};
-const FULL_CAP = 700; // the AI reads up to this many words of each part
-const SHOW_ALL = 450; // a paper shorter than this is shown whole; a longer one is cut down
+// Every paper is ONE piece of text: no parts (abstract, methods...).
+// paper.text    = what the AI reads (full paper, abstract, or web page)
+// paper.summary = what the screen shows: about 1000 words, under one heading
+const SUMMARY_TITLE = "Article Summary";
+const READ_CAP = 6000; // the AI reads up to this many words of a paper
 const $ = (id) => document.getElementById(id);
 let words = [];
 let picks = []; // the kept words, in the order of the advice sentence
 
 // start blank: these are filled in after the user asks a question
-let PAPER = null; // { title, journal, year, url, sections }
+let PAPER = null;
 let ADVICE = ""; // the AI's one-line advice
 
+// an abstract from a library -> plain text
 function parseAbstract(raw) {
-  const html = raw.replace(/<\/?(sup|sub|i|b|em|strong|span)[^>]*>/gi, "");
-  let parts = [];
-  if (/<h4>/i.test(html)) {
-    html.split(/<h4>/i).forEach((chunk) => {
-      const [label, body] = chunk.split(/<\/h4>/i);
-      if (body !== undefined)
-        parts.push({ label: strip(label), text: strip(body) });
-      else if (strip(chunk)) parts.push({ label: "", text: strip(chunk) });
-    });
-  } else {
-    const text = strip(html);
-    const bits = text.split(/(?:^|\s)([A-Z][A-Z ,&\/-]{2,40}):\s+/);
-    if (bits.length > 2) {
-      if (bits[0].trim()) parts.push({ label: "", text: bits[0].trim() });
-      for (let i = 1; i < bits.length; i += 2)
-        parts.push({ label: bits[i], text: bits[i + 1].trim() });
-    } else {
-      // no labels: it's one abstract; its last two sentences become the conclusion
-      const s = splitSentences(text);
-      parts.push({ label: "Abstract", text: s.slice(0, -2).join(" ") });
-      parts.push({ label: "Conclusion", text: s.slice(-2).join(" ") });
-    }
-  }
-  return parts
-    .filter((p) => p.text)
-    .map((p) => ({ ...p, section: mapSection(p.label) }));
+  return strip(String(raw || ""));
 }
 
-// a heading ("2. Materials and Methods", "BACKGROUND") -> one of the six parts.
-// A heading we don't know goes to `fallback`.
-function mapSection(label, fallback = "introduction") {
-  const l = label.toLowerCase();
-  if (/^abstract|summary/.test(l)) return "abstract";
-  if (/conclusion|interpret|implication/.test(l)) return "conclusion";
-  if (/discussion|limitation|strength/.test(l)) return "discussion";
-  if (/result|finding/.test(l)) return "results";
-  if (
-    /method|material|design|participant|population|patient|subject|search|data source|selection|eligib|setting|measure|statistic|procedure/.test(l)
-  )
-    return "methods";
-  if (/intro|background|objective|aim|purpose|context|rationale/.test(l))
-    return "introduction";
-  return fallback;
-}
-
-// put the parts in the six-part order, join pieces of the same part,
-// and keep at most FULL_CAP words of each
-function organize(parts) {
-  return ORDER.map((section) => ({
-    section,
-    text: capWords(
-      parts.filter((p) => p.section === section).map((p) => p.text).join(" "),
-      FULL_CAP,
-    ),
-  })).filter((s) => s.text);
-}
 function capWords(text, max) {
   const out = [];
   let count = 0;
@@ -90,48 +31,6 @@ function capWords(text, max) {
   }
   return out.join(" ");
 }
-const wordCount = (sections) =>
-  sections.reduce((n, s) => n + s.text.split(/\s+/).length, 0);
-
-// A full paper is too long for the screen. Show the first 2 sentences of each
-// part, plus the sentences that hold the advice words (so they can turn orange).
-// "…" marks where sentences were skipped.
-function excerpt(full, advice) {
-  const sents = full.map((s) => splitSentences(s.text));
-  const keep = sents.map((list) => new Set(list.slice(0, 2).map((_, i) => i)));
-  const shown = new Set();
-  const show = (k, i) => {
-    keep[k].add(i);
-    sents[k][i].split(/\s+/).forEach((w) => shown.add(norm(w)));
-  };
-  keep.forEach((set, k) => set.forEach((i) => show(k, i)));
-
-  // look for each missing advice word, conclusion first
-  const lookIn = ORDER; // from the top of the paper down
-  for (const w of advice.split(/\s+/).map(norm).filter(Boolean)) {
-    if (shown.has(w)) continue;
-    search: for (const name of lookIn) {
-      const k = full.findIndex((s) => s.section === name);
-      if (k < 0) continue;
-      for (let i = 0; i < sents[k].length; i++) {
-        if (sents[k][i].split(/\s+/).some((x) => norm(x) === w)) {
-          show(k, i);
-          break search;
-        }
-      }
-    }
-  }
-
-  return full.map((s, k) => {
-    const idx = [...keep[k]].sort((a, b) => a - b);
-    const text = idx
-      .map((i, j) => (j > 0 && i > idx[j - 1] + 1 ? "… " : "") + sents[k][i])
-      .join(" ");
-    const more = idx[idx.length - 1] < sents[k].length - 1 ? " …" : "";
-    return { section: s.section, text: text + more };
-  });
-}
-
 function strip(s) {
   const el = document.createElement("textarea");
   el.innerHTML = String(s).replace(/<[^>]+>/g, " ");
@@ -147,30 +46,41 @@ const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
    3. AI writes advice using ONLY words from the paper
    ========================================================= */
 async function makeAdvice(question, paper, key) {
-  // the AI reads every part of the paper (paper.full), not only the abstract
-  const vocab = new Set(
-    paper.full.flatMap((s) => s.text.split(/\s+/).map(norm)),
-  );
-  const abstract = paper.full
-    .map((s) => `${LABEL[s.section].toUpperCase()}: ${s.text}`)
-    .join("\n\n");
+  // the AI reads the paper ; the advice words must be on the screen
+  const shown = paper.summary;
+  const same = shown === paper.text; // health website / made-up paper: the same text
+  const vocab = new Set(shown.split(/\s+/).map(norm));
+  // the advice must have a number in it ("2 eggs", "300 mg"),
+  // if there is any number in the text on screen
+  const hasNumber = (text) => /\d/.test(text);
+  const needNumber = hasNumber(shown);
   let prompt = `A user asked: "${question}"
 Read the article below. What advice would you give this user?
-Give a advice, made from words in the article and less than 20 words.
+Give a advice, made from words in the ${same ? "article" : "SUMMARY"} and less than 20 words.
 If the article gives a dose or an amount (how much, how often, how long, for example "2 apples", "300 mg", "daily", "8 weeks"), keep it in the advice, with the article's exact numbers.
-
+${AMOUNT_RULE} So the advice must answer the amount (for example: how many eggs a day).
+${
+  needNumber
+    ? `The advice MUST contain at least one number written in digits, copied from the ${same ? "article" : "summary"} (for example "2", "300 mg", "1.5", "8 weeks").
+`
+    : ""
+}
 ARTICLE:
-${abstract}`;
+${paper.text}${same ? "" : `\n\nSUMMARY:\n${shown}`}`;
 
   let answer = "";
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     answer = firstLine(await chat(prompt, key));
     const missing = answer
       .split(/\s+/)
       .filter((w) => norm(w) && !vocab.has(norm(w)));
-    if (!missing.length) return answer;
-    // tell the AI which words broke the rule and try again
-    prompt += `\n\nYour answer "${answer}" used words that are not in the article: ${missing.join(", ")}. Please use words from the article.`;
+    const noNumber = needNumber && !hasNumber(answer);
+    if (!missing.length && !noNumber) return answer;
+    // tell the AI which rule it broke and try again
+    if (missing.length)
+      prompt += `\n\nYour answer "${answer}" used words that are not in the article: ${missing.join(", ")}. Please use words from the ${same ? "article" : "summary"}.`;
+    if (noNumber)
+      prompt += `\n\nYour answer "${answer}" has no number. Put in a number in digits from the ${same ? "article" : "summary"}.`;
   }
   // last resort: drop the words that are not in the paper
   return answer
@@ -194,8 +104,53 @@ function firstLine(text) {
    4a. Render: every word becomes two spans
        .w = floats (swims)   .t = fades
    ========================================================= */
-function rand(min, max) {
-  return min + Math.random() * (max - min);
+
+/* ---------- every word is a Word object ----------
+   It knows its text, where it is in the paper, and its personality.
+   The personality comes from the AI (aiFadeOrder): why it let this sentence go.
+   How each personality swims and leaves is in personalities.js. */
+class Word {
+  constructor(text, sentIndex, h3) {
+    this.text = text;
+    this.norm = norm(text);
+    this.sentIndex = sentIndex;
+    this.h3 = h3;
+    this.red = false; // one of the advice words: it never disappears
+    this.gone = false;
+    this.at = Infinity; // when it disappears, 0 to 100 of the scroll. Never, until schedule() sets it
+    // outer span swims, inner span fades
+    this.el = document.createElement("span");
+    this.el.className = "w";
+    const t = document.createElement("span");
+    t.className = "t";
+    t.textContent = text;
+    this.el.appendChild(t);
+    this.setPersonality(ORDINARY);
+  }
+
+  // the Word doesn't know what kind of personality it is. It just asks it.
+  setPersonality(personality) {
+    this.personality = personality;
+    this.el.dataset.personality = personality.name; // to see it in the browser's inspector
+    personality.swim(this); // "how do I swim?"
+    personality.leave(this); // "how do I leave?"
+  }
+
+  // the AI used this word in its advice
+  choose() {
+    this.red = true;
+    this.el.classList.add("red");
+  }
+
+  // t = how far the page has scrolled, 0 to 100. Scrolling up brings it back.
+  update(t) {
+    if (this.red) return;
+    const gone = t >= this.at;
+    if (gone !== this.gone) {
+      this.gone = gone;
+      this.el.classList.toggle("gone", gone);
+    }
+  }
 }
 
 function render() {
@@ -207,11 +162,8 @@ function render() {
   const authority = document.createElement("div");
   authority.id = "pauth";
   authority.className = "authority";
-  authority.textContent = (
-    PAPER.ai || PAPER.filled
-      ? ["Authority by AI", PAPER.type, PAPER.year] // the AI wrote it (all or part)
-      : [PAPER.type, PAPER.journal, PAPER.year, PAPER.authors]
-  )
+  // (a paper the AI wrote: journal "AI", authors "AI", 2026)
+  authority.textContent = [PAPER.type, PAPER.journal, PAPER.year, PAPER.authors]
     .filter(Boolean)
     .join(" · ");
   paper.appendChild(authority);
@@ -221,39 +173,16 @@ function render() {
   title.textContent = PAPER.title;
   paper.appendChild(title);
 
-  let sentIndex = 0;
-  PAPER.sections.forEach((sec, secIndex) => {
-    const h3 = document.createElement("h3");
-    h3.textContent = LABEL[sec.section];
-    const p = document.createElement("p");
-    paper.append(h3, p);
-    splitSentences(sec.text).forEach((sentence) => {
-      sentence.split(/\s+/).forEach((word) => {
-        const w = document.createElement("span");
-        w.className = "w";
-        // random swimming path for each word
-        w.style.setProperty("--sd", rand(2.5, 5).toFixed(2) + "s");
-        w.style.setProperty("--sdl", (-rand(0, 5)).toFixed(2) + "s");
-        w.style.setProperty("--ax", rand(1, 4).toFixed(1) + "px");
-        w.style.setProperty("--ay", rand(1, 5).toFixed(1) + "px");
-        w.style.setProperty("--ar", rand(-3, 3).toFixed(1) + "deg");
-        w.style.setProperty("--gx", rand(-30, 30).toFixed(0) + "px");
-        const t = document.createElement("span");
-        t.className = "t";
-        t.textContent = word;
-        w.appendChild(t);
-        p.append(w, " ");
-        words.push({
-          el: w,
-          text: word,
-          norm: norm(word),
-          section: sec.section,
-          secIndex,
-          sentIndex,
-          h3,
-        });
-      });
-      sentIndex++;
+  // one heading, one paragraph: the summary
+  const h3 = document.createElement("h3");
+  h3.textContent = SUMMARY_TITLE;
+  const p = document.createElement("p");
+  paper.append(h3, p);
+  splitSentences(PAPER.summary).forEach((sentence, sentIndex) => {
+    sentence.split(/\s+/).forEach((text) => {
+      const w = new Word(text, sentIndex, h3);
+      p.append(w.el, " ");
+      words.push(w);
     });
   });
   fitText();
@@ -276,26 +205,22 @@ function fitText() {
 function matchAdvice() {
   picks = [];
   const used = new Set();
-  let pointer = 0; // start from the top of the paper
   const adviceWords = ADVICE.split(/\s+/).filter((w) => norm(w));
+  // make the advice into a list of words.
 
-  adviceWords.forEach((aw, i) => {
-    const n = norm(aw);
-    const all = words.map((w, idx) => ({ w, idx })).filter((x) => x.w.norm === n);
-    const free = all.filter((x) => !used.has(x.idx));
-    // the next place after the last word > anywhere
-    // (if the word is already used, e.g. "with" twice, reuse it)
-    const pick = free.find((x) => x.idx >= pointer) || free[0] || all[0];
+  adviceWords.forEach((aw) => {
+    const n = norm(aw); // clean up the word
+    const all = words
+      .map((w, idx) => ({ w, idx }))
+      .filter((x) => x.w.norm === n);
+    // any place in the summary: a word not used yet first
+    // (if the word is already used,reuse it)
+    const pick = all.find((x) => !used.has(x.idx)) || all[0];
     if (!pick) return;
     used.add(pick.idx);
-    pointer = pick.idx + 1;
-    pick.w.red = true;
-    pick.w.el.classList.add("red");
-    // how the word looks in the final sentence
-    let display = aw.replace(/^[("'“]+|[.,;:!?)"'”]+$/g, "");
-    if (i === 0) display = display[0].toUpperCase() + display.slice(1);
-    if (i === adviceWords.length - 1) display += ".";
-    picks.push({ w: pick.w, display });
+    pick.w.choose();
+    // in the final sentence the word looks just like in the advice
+    picks.push({ w: pick.w, display: aw });
   });
 }
 
@@ -316,7 +241,12 @@ function assemble() {
     s.textContent = p.display;
     line.append(s, " ");
   });
-  const targets = [...line.querySelectorAll("span")].map((s) => s.getBoundingClientRect());
+  const targets = [...line.querySelectorAll("span")].map((s) =>
+    s.getBoundingClientRect(),
+  );
+  // the stamp goes just under the sentence
+  const bottom = Math.max(...targets.map((r) => r.bottom));
+  $("stamp").style.top = bottom - sr.top + 28 + "px";
 
   picks.forEach((p, i) => {
     const src = p.w.el.querySelector(".t");
@@ -341,12 +271,14 @@ function assemble() {
     );
   });
 
-  // when every word has landed, show the real sentence and remove the copies
-  window._asmTimer = setTimeout(() => {
-    line.classList.add("on");
-    $("finalSource").classList.add("on"); // then where it came from
-    document.querySelectorAll(".clone").forEach((c) => c.remove());
-  }, 2400 + picks.length * 120);
+  // when every word has landed, the words stay just as they are
+  // (same font, same size), and the stamp comes down under them
+  window._asmTimer = setTimeout(
+    () => {
+      $("stamp").classList.add("on");
+    },
+    2400 + picks.length * 120,
+  );
 }
 
 // scrolling back up: put the words back in the paper
@@ -355,99 +287,26 @@ function unassemble() {
   clearTimeout(window._asmTimer);
   document.querySelectorAll(".clone").forEach((c) => c.remove());
   words.forEach((w) => w.el.classList.remove("lifted"));
-  $("finalLine").classList.remove("on");
-  $("finalSource").classList.remove("on");
+  $("stamp").classList.remove("on");
 }
 
-/* ---------- the order words fade: what the AI throws away first ----------
-   0. small words and uncertain words (the, of, however... / may, suggest, limited...)
-   1. all the other words (not in any group)
-   2. limitations (sentences about small samples, bias, "not significant"...)
-   3. important words last: the conclusion, words from the question, the title,
-      words repeated many times, and sentences the authors flag ("importantly", "we found"...)
-   Inside each group, the middle of the paper goes first, then outward. */
-const SMALL = new Set(
-  ("the a an and or but nor of in on at to for with by from as is are was were be been being " +
-    "this that these those it its their there which who whom whose than then also both between " +
-    "into during after before over under such has have had we our us they them he she his her " +
-    "however thus therefore moreover furthermore whereas while although though because so each " +
-    "all any per via among within about without across up out other more most very").split(" "),
-);
-const UNSURE = new Set(
-  ("may might could can possibly possible potential potentially likely unlikely suggest suggests " +
-    "suggested suggesting appear appears appeared seem seems seemed uncertain uncertainty unclear " +
-    "limited insufficient inconclusive preliminary further warranted needed modest mixed " +
-    "inconsistent controversial perhaps approximately estimated associated association").split(" "),
-);
-const LIMITATION =
-  /limitation|small sample|sample size|not significant|non-?significant|did not|was not|were not|caution|bias|confound|cannot|should be interpreted|generali[sz]|short follow|underpowered|self-report/i;
-const SIGNAL =
-  /our main|main contribution|we propose|importantly|significantly|notably|in particular|key finding|we found|we show|we demonstrate|for the first time|novel|crucial|essential|strongly/i;
-const SIGNAL_WORDS = new Set(
-  "importantly significantly notably novel crucial essential strongly key main".split(" "),
-);
-
-const stem = (w) => w.replace(/(ies|es|s)$/, "");
 let QUESTION = ""; // set in ask()
-
-function fadeGroup(w, ctx) {
-  if (SMALL.has(w.norm) || UNSURE.has(w.norm) || !w.norm) return 0; // first
-  if (LIMITATION.test(ctx.sentence[w.sentIndex])) return 2;
-  if (
-    w.section === "conclusion" || // in the conclusion
-    ctx.related.has(stem(w.norm)) || // from the question
-    ctx.title.has(stem(w.norm)) || // in the title
-    ctx.count[w.norm] >= 3 || // repeated many times
-    SIGNAL_WORDS.has(w.norm) ||
-    SIGNAL.test(ctx.sentence[w.sentIndex]) // the authors say it's important
-  )
-    return 3; // last
-  return 1; // all the other words
-}
 
 /* ---------- scroll drives the timeline: t goes 0 -> 100 ---------- */
 function schedule(aiOrder) {
-  const content = (text) =>
-    text.split(/\s+/).map(norm).filter((n) => n.length > 2 && !SMALL.has(n)).map(stem);
-  const ctx = {
-    related: new Set(content(QUESTION + " " + SEARCH_TERMS.join(" "))),
-    title: new Set(content(PAPER.title)),
-    count: {},
-    sentence: {},
-  };
-  words.forEach((w) => {
-    ctx.count[w.norm] = (ctx.count[w.norm] || 0) + 1;
-    ctx.sentence[w.sentIndex] = (ctx.sentence[w.sentIndex] || "") + " " + w.text;
-  });
-
-  const middle = words.length / 2;
-  const order = words
-    .filter((w) => !w.red)
-    .map((w) => ({
-      w,
-      group: fadeGroup(w, ctx),
-      // distance from the middle (0 to 1) plus a little randomness
-      spread: Math.abs(words.indexOf(w) - middle) / words.length + rand(0, 0.2),
-    }))
-    .sort((a, b) => a.group - b.group || a.spread - b.spread)
-    .map((x) => x.w);
-
-  // each word gets a place from 0 (first to go) to 1 (last to go)
-  const place = new Map(order.map((w, k) => [w, k / order.length]));
-  // the AI decided the order: use its order instead.
-  // (A word the AI forgot keeps its place from the rules above.)
-  if (aiOrder) aiOrder.forEach((w, k) => place.set(w, k / aiOrder.length));
-
+  // the AI's order. A sentence the AI forgot goes last, in reading order.
+  const ordered = new Set(aiOrder);
+  const forgot = words.filter((w) => !w.red && !ordered.has(w));
   // spread them evenly over the scroll, from 6% to 72%
-  [...place.keys()]
-    .sort((a, b) => place.get(a) - place.get(b))
-    .forEach((w, k, all) => (w.at = 6 + (k / all.length) * 66));
+  [...aiOrder, ...forgot].forEach(
+    (w, k, all) => (w.at = 6 + (k / all.length) * 66),
+  );
 }
 
 /* ---------- the AI decides which sentences disappear first ----------
    Every sentence gets a number. The AI returns the numbers in the order
    the sentences should disappear: least important for its advice first.
-   Inside a sentence, the words go in a random order. */
+   Inside a sentence, the words go from left to right. */
 async function aiFadeOrder(key) {
   // the sentences on screen, each one a list of words
   const sentences = [...new Set(words.map((w) => w.sentIndex))].map((si) =>
@@ -460,44 +319,70 @@ async function aiFadeOrder(key) {
 You read the paper below and gave this advice: "${ADVICE}"
 Every sentence of the paper has a number in [brackets].
 Decide the order in which the sentences disappear, from the sentence that matters least to you to the sentence that matters most.
-Return ONLY a JSON array with all the numbers from 0 to ${sentences.length - 1}, each one once, in that order. For example: [4, 0, 11, ...]
+Judge every sentence on its own: do not just follow the order of the paper.
+For each sentence, also say why, with one of these words:
+${PERSONALITIES.map((p) => `- ${p.name}: ${p.description}`).join("\n")}
+Return ONLY a JSON array with every number from 0 to ${sentences.length - 1} once, in that order, as [number, "reason"] pairs. For example: [[4, "${PERSONALITIES[0].name}"], [0, "${PERSONALITIES[1].name}"], ...]
 
 PAPER:
 ${text}`;
-  try {
+  // ask up to 2 times
+  for (let attempt = 0; attempt < 2; attempt++) {
     const answer = await chat(prompt, key);
-    const start = answer.indexOf("[");
-    const end = answer.lastIndexOf("]");
-    const numbers = answer.slice(start, end + 1).match(/\d+/g) || [];
+    // [[4, "irrelevant"], ...]; if the AI gave only numbers, there are no reasons
+    let pairs = [
+      ...answer.matchAll(/\[\s*(\d+)\s*,\s*"?([a-z]+)"?\s*\]/gi),
+    ].map((m) => [m[1], m[2]]);
+    if (!pairs.length) {
+      const body = answer.slice(
+        answer.indexOf("["),
+        answer.lastIndexOf("]") + 1,
+      );
+      pairs = (body.match(/\d+/g) || []).map((n) => [n, ""]);
+    }
     const seen = new Set();
     const order = [];
-    for (const n of numbers) {
+    for (const [n, reason] of pairs) {
       const k = Number(n);
       if (k < sentences.length && !seen.has(k)) {
         seen.add(k);
-        // this sentence's words (not the red ones), shuffled
-        const group = sentences[k].filter((w) => !w.red).sort(() => Math.random() - 0.5);
-        order.push(...group);
+        // every word of the sentence takes the AI's reason as its personality
+        sentences[k].forEach((w) =>
+          w.setPersonality(personalityFor(reason.toLowerCase())),
+        );
+        // this sentence's words (not the red ones), in reading order
+        order.push(...sentences[k].filter((w) => !w.red));
       }
     }
-    console.log(`AI ordered ${seen.size} of ${sentences.length} sentences:`, [...seen]);
-    // less than half: the answer is broken, use the rules instead
-    return seen.size >= sentences.length / 2 ? order : null;
-  } catch (e) {
-    console.warn("AI fade order failed, using the rules:", e);
-    return null;
+    console.log(
+      `AI ordered ${seen.size} of ${sentences.length} sentences (first row = disappears first):`,
+    );
+    console.table(
+      pairs
+        .filter(([n]) => Number(n) < sentences.length)
+        .map(([n, reason]) => ({
+          sentence: Number(n),
+          reason: reason || "(none given)",
+          text: sentences[Number(n)].map((w) => w.text).join(" "),
+        })),
+    );
+    // just 0, 1, 2, 3... (the paper's own order) the first time: ask once more
+    const nums = pairs.map(([n]) => Number(n));
+    const topToBottom = nums.every((n, i) => i === 0 || n > nums[i - 1]);
+    if (topToBottom && attempt === 0) {
+      console.log("The AI just kept the paper's order. Asking again.");
+      words.forEach((w) => w.setPersonality(ORDINARY));
+      continue;
+    }
+    // less than half: the answer is broken, ask again
+    if (seen.size >= sentences.length / 2) return order;
+    words.forEach((w) => w.setPersonality(ORDINARY));
   }
+  throw new Error("The AI could not decide the order. Try again.");
 }
 
 function apply(t) {
-  words.forEach((w) => {
-    if (w.red) return;
-    const gone = t >= w.at; // reversible: scroll up brings words back
-    if (gone !== !!w.gone) {
-      w.gone = gone;
-      w.el.classList.toggle("gone", gone);
-    }
-  });
+  words.forEach((w) => w.update(t));
   [...new Set(words.map((w) => w.h3))].forEach((h3) => {
     h3.classList.toggle(
       "faded",
@@ -515,69 +400,189 @@ function onScroll() {
   // how far the page has scrolled through the scroller, from 0 to 1
   const box = $("scroller").getBoundingClientRect();
   const range = box.height - innerHeight;
+  if (range <= 0) return; // not ready to scroll yet (see loadPaper)
   const p = Math.min(1, Math.max(0, -box.top / range));
   apply(p * 100);
+  setBar(p * 100); // the bar follows the scroll
 }
 
-const API_URL = "https://openrouter.ai/api/v1/chat/completions";
-const MODEL = "nvidia/nemotron-3.5-super-vl:free";
+/* ---------- the bar on the right: AI summary (top) -> AI advice (bottom) ----------
+   Dragging it scrolls the page to the same place, and onScroll does the rest. */
+const bar = $("timeline");
+let barOn = false; // off while the AI is still deciding the order
+let dragging = false;
+function setBar(v) {
+  bar.style.setProperty("--v", v + "%"); // style.css moves the dot and the red fill
+  bar.setAttribute("aria-valuenow", Math.round(v));
+}
+function enableBar(on) {
+  barOn = on;
+  bar.classList.toggle("off", !on);
+  if (!on) setBar(0);
+}
+function scrollToBar(v) {
+  v = Math.min(100, Math.max(0, v));
+  const scroller = $("scroller");
+  const range = scroller.offsetHeight - innerHeight;
+  scrollTo(0, scroller.offsetTop + (range * v) / 100);
+}
+// where the pointer is on the bar, 0 (top) to 100 (bottom)
+const barValue = (e) => {
+  const r = bar.getBoundingClientRect();
+  return ((e.clientY - r.top) / r.height) * 100;
+};
+bar.addEventListener("pointerdown", (e) => {
+  if (!barOn) return;
+  dragging = true;
+  bar.setPointerCapture(e.pointerId); // keep dragging even outside the bar
+  scrollToBar(barValue(e));
+});
+bar.addEventListener(
+  "pointermove",
+  (e) => dragging && scrollToBar(barValue(e)),
+);
+bar.addEventListener("pointerup", () => (dragging = false));
+bar.addEventListener("pointercancel", () => (dragging = false));
+// arrow keys work too
+bar.addEventListener("keydown", (e) => {
+  if (!barOn) return;
+  const now = Number(bar.getAttribute("aria-valuenow"));
+  const to = { ArrowDown: now + 2, ArrowUp: now - 2, Home: 0, End: 100 }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  scrollToBar(to);
+});
+
 const EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/search";
 
+/* ---------- which AI to use: picked in the menu next to the key box ---------- */
+const PROVIDERS = {
+  openrouter: {
+    name: "OpenRouter",
+    url: "https://openrouter.ai/api/v1/chat/completions",
+    model: "nvidia/nemotron-3.5-super-vl:free", // a free model
+    placeholder: "OpenRouter key",
+  },
+  openai: {
+    name: "OpenAI",
+    url: "https://api.openai.com/v1/chat/completions",
+    model: "gpt-5-mini", // ✏️ change to any OpenAI model you like
+    placeholder: "GPT key",
+  },
+  anthropic: {
+    name: "Anthropic",
+    url: "https://api.anthropic.com/v1/messages",
+    model: "claude-sonnet-5-5",
+    placeholder: "Claude key",
+  },
+};
+const provider = () => PROVIDERS[$("provider").value] || PROVIDERS.openrouter;
+
+// Claude wants the key in a different header, and a version
+const claudeHeaders = (key) => ({
+  "x-api-key": key,
+  "anthropic-version": "2023-06-01",
+  "anthropic-dangerous-direct-browser-access": "true", // allows calling from a web page
+  "Content-Type": "application/json",
+});
+
 async function chat(prompt, key) {
+  const p = provider();
+  const claude = p === PROVIDERS.anthropic;
+  const messages = [{ role: "user", content: prompt }];
   let response;
   try {
-    response = await fetch(API_URL, {
+    response = await fetch(p.url, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        messages: [{ role: "user", content: prompt }],
-      }),
+      headers: claude
+        ? claudeHeaders(key)
+        : {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+          },
+      body: JSON.stringify(
+        claude
+          ? { model: p.model, max_tokens: 16000, messages }
+          : { model: p.model, messages },
+      ),
     });
   } catch (e) {
     throw new Error(
-      "Could not reach OpenRouter (" +
+      `Could not reach ${p.name} (` +
         e.message +
         "). Check internet, ad blocker, or open the page through Live Server / GitHub Pages, not as a file.",
     );
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error?.message || response.statusText);
-  const text = data.choices?.[0]?.message?.content || "";
+  // Claude puts the text in content[], the others in choices[]
+  const text = claude
+    ? (data.content || [])
+        .filter((b) => b.type === "text")
+        .map((b) => b.text)
+        .join("")
+    : data.choices?.[0]?.message?.content || "";
   // remove any <think> block, keep the first real line
   return text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 }
 
+// if the question has an amount ("3 eggs a day", "how much vitamin D"),
+// the AMOUNT is the point: every step looks for data about how much.
+const AMOUNT_RULE = `If the question has an amount or asks how much / how many / how often (for example "3 eggs a day"), the amount is the main point: look for data about amounts (how many, how much, per day, per week, dose-response), not only about whether it is good or bad.`;
+
+// THE one rule for what the screen shows: whatever the AI read
+// (full paper, abstract, health website, or nothing), it writes about 1000 words.
+const SUMMARY_WORDS = 1000;
+const SUMMARY_RULE = `Write a summary of about ${SUMMARY_WORDS} words.
+- Use the text's own words and numbers as much as you can. If the text is shorter, fill in the rest yourself.
+- Keep the important numbers: doses, amounts, how often, how long, how many people, results.
+- ${AMOUNT_RULE}
+- Short sentences: one idea per sentence, at most 25 words each. Do not join ideas with "and", "so", "because".
+- Only report what the study says, including its limits and the results that go against it. Never talk to the reader and never give advice ("you should...").
+- One plain string of sentences (no lists, no headings, no markdown).`;
+// the only check: is it long enough? (at least half)
+const longEnough = (text) => text.split(/\s+/).length >= SUMMARY_WORDS / 2;
+
 /* ---------- find a real paper ----------
-   Try Europe PMC first. If it's down or finds nothing, try the next library,
-   and so on down the list. */
-// [the name shown on screen (who runs it), the search function]
+   First the research libraries (no web). Only if no paper fits:
+   the health websites. See findPaper. */
+// [the name shown on screen, the search function, how long to wait (default 25 s)]
 const LIBRARIES = [
-  ["Europe PubMed Central full papers, European Bioinformatics Institute", findFullTextEPMC], // the whole paper (open-access only)
-  ["Europe PubMed Central, European Bioinformatics Institute", findPaperEPMC], // from here on: abstract only
-  ["PubMed, United States National Library of Medicine", findPaperPubMed],
-  ["OpenAlex, open catalog of world research", findPaperOpenAlex],
-  ["Semantic Scholar, Allen Institute for Artificial Intelligence", findPaperSemanticScholar],
-  ["Crossref, official Digital Object Identifier registry", findPaperCrossref],
-  ["ClinicalTrials.gov, United States National Institutes of Health", findPaperClinicalTrials],
-  ["Directory of Open Access Journals", findPaperDOAJ],
+  // Europe PMC full papers: too slow (often 16 to 65 s), turned off for now
+  // ["Europe PubMed Central full papers", collectFullTextEPMC],
+  ["PubMed Central full papers", collectFullTextPMC],
+  ["PLOS (open-access journals)", collectPLOS],
+  ["OpenAlex", collectOpenAlex],
+  // turned off for now, to make the search faster. Remove // to use them again.
+  // ["Europe PubMed Central", collectEPMC],
+  // ["PubMed", collectPubMed],
+  // ["ClinicalTrials.gov", collectClinicalTrials],
+  // not research: popular health websites, found by the AI's web search (slower, costs a little)
+  [
+    "Health websites (Mayo Clinic, Harvard Health, WebMD, Healthline)",
+    collectHealthSites,
+    50000,
+  ],
 ];
 
-// set by findPaper, used by rankPapers
-let SEARCH_TERMS = []; // the search words
+// set by findPaper / ask(), used by rankPapers
+let CURRENT_KEY = ""; // the API key, so rankPapers can ask the AI
 let EXCLUDE = []; // words that mean a different thing ("cider", "vinegar" for apple)
+// trace(kind, ...): every search step is shown in the chat. ask() sets it.
+let trace = () => {};
 
-// fetch, but give up after 12 seconds so one slow library can't block the rest
-async function fetchWithTimeout(url, ms = 12000) {
+// fetch, but give up after 20 seconds (Europe PMC sometimes takes 2 s, sometimes 40 s)
+async function fetchWithTimeout(url, ms = 20000, options = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
   try {
-    return await fetch(url, { signal: controller.signal });
+    return await fetch(url, { ...options, signal: controller.signal });
   } catch (e) {
     if (e.name === "AbortError") throw new Error("took too long");
+    // "Load failed" / "Failed to fetch": usually the server is busy (429, too many requests)
+    // and its answer is blocked by the browser
+    if (e instanceof TypeError)
+      throw new Error("busy: could not connect (probably too many requests)");
     throw e;
   } finally {
     clearTimeout(timer);
@@ -585,35 +590,108 @@ async function fetchWithTimeout(url, ms = 12000) {
 }
 
 // keywords look like "apple consumption health NOT cider vinegar".
-// onTry(name) is called before each library, so the page can show where it's searching.
-async function findPaper(keywords, onTry = () => {}) {
+// Round 1: the research libraries (no web), all AT THE SAME TIME.
+//   The AI reads all the titles together and picks one.
+// Round 2: only if no paper fits: the health websites (web search, slower, costs a little).
+// onLibrary(name, count, query, error) is called when each library is done.
+async function findPaper(keywords, onLibrary = () => {}) {
   const [want, not = ""] = keywords.split(/\bNOT\b/);
   const words = (text) =>
-    text.replace(/[^\w\s-]/g, " ").trim().split(/\s+/).filter(Boolean);
+    text
+      .replace(/[^\w\s-]/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
   const terms = words(want).slice(0, 5);
-  SEARCH_TERMS = terms;
   EXCLUDE = words(not).filter((w) => w.length > 2);
   // the paper must really be about this word (what the user asked about)
   const main = terms[0];
-  for (const [name, search] of LIBRARIES) {
-    onTry(name);
+
+  const research = LIBRARIES.filter(
+    ([, collect]) => collect !== collectHealthSites,
+  );
+  const web = LIBRARIES.filter(([, collect]) => collect === collectHealthSites);
+
+  trace(
+    "round",
+    `⌕ Searching ${research.length} research libraries at the same time…`,
+  );
+  const papers = await searchLibraries(research, terms, main, onLibrary);
+  const paper = await pickAndOpen(
+    papers,
+    main,
+    "titles from the research libraries",
+  );
+  if (paper) return paper;
+
+  trace("round", "⌕ No research paper fits. Searching health websites…");
+  // the chat only names the websites: no query, no count, no titles
+  const pages = await searchLibraries(
+    web,
+    terms,
+    main,
+    (name, count, query, error) => onLibrary(name, null, "", error),
+  );
+  return pickAndOpen(pages, main, null); // null: no "read …" line either
+  // null = nothing found anywhere: ask() lets the AI write one
+}
+
+// search these libraries at the same time; give back their candidates, each title once
+async function searchLibraries(libraries, terms, main, onLibrary) {
+  // a library that isn't done in time (25 s, health websites 50 s) is skipped,
+  // so the user never waits too long
+  const results = await Promise.all(
+    libraries.map(async ([name, collect, deadline = 25000]) => {
+      try {
+        const late = new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error("too slow right now, skipped")),
+            deadline,
+          ),
+        );
+        const { list, query } = await Promise.race([
+          collect(terms, main),
+          late,
+        ]);
+        onLibrary(name, list.length, query);
+        return list
+          .slice(0, 10)
+          .map((c) => ({ ...c, library: c.library || name }));
+      } catch (e) {
+        console.warn(name + " failed:", e);
+        onLibrary(name, 0, "", e.message);
+        return [];
+      }
+    }),
+  );
+  // the same paper can be in several libraries: keep it once
+  // (the first library wins, so a full paper beats its abstract)
+  const seen = new Set();
+  return results.flat().filter((c) => {
+    const key = c.title.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// the AI picks; try its choices in order (a full paper can still turn out unusable)
+async function pickAndOpen(candidates, main, what) {
+  for (const c of (await rankPapers(candidates, main, what)).slice(0, 3)) {
     try {
-      const paper = await search(terms, main);
+      const paper = await c.make();
       if (paper) {
-        paper.full = organize(paper.sections); // the six parts the AI reads
+        // what the AI reads, at most READ_CAP words (a web page is already its summary)
+        if (!paper.web) paper.text = capWords(paper.text, READ_CAP);
+        paper.library = c.library; // where it was found, shown in "✓ Using"
         return paper;
       }
     } catch (e) {
-      console.warn(name + " failed:", e);
+      console.warn("could not open " + c.title, e);
     }
+    trace("note", "couldn't open that one, trying the next");
   }
-  return null; // nothing found anywhere: ask() lets the AI write one
-}
-
-// does this text mention the word? ("apple" also matches "apples")
-function mentions(text, word) {
-  const w = word.replace(/[^\w-]/g, "");
-  return new RegExp(`\\b${w}(s|es)?\\b`, "i").test(text);
+  return null;
 }
 
 // search queries from strict to loose: all words, then just the main word
@@ -625,24 +703,53 @@ function searchSteps(terms, main, review, any) {
   return [review(all), any(all), review(one), any(one)];
 }
 
-// simple rule: a paper only counts if the main word is in its TITLE
-// ("apple" in the title, not just somewhere in the text).
-// Papers whose abstract has a conclusion come first.
-// A title with an excluded word ("Apple Cider Vinegar") doesn't count.
-// Then: more search words in the title first, then an abstract with a conclusion.
-function rankPapers(papers, main) {
-  const about = papers.filter(
-    (p) => mentions(p.title, main) && !EXCLUDE.some((x) => mentions(p.title, x)),
+// The AI chooses the paper: it sees the titles from every library
+// and returns the ones it would use, best first (or none).
+async function rankPapers(papers, main, what = "titles") {
+  const list = papers.filter((p) => p.title).slice(0, 60);
+  if (!list.length) {
+    trace("read", 0, [], "results");
+    return [];
+  }
+  const lines = list
+    .map(
+      (p, i) =>
+        `[${i}] ${p.title} (${[p.year, p.type, p.library, p.fullText && "FULL TEXT", p.web && "WEB PAGE"].filter(Boolean).join(", ")})`,
+    )
+    .join("\n");
+  const prompt = `A user asked: "${QUESTION}"
+These research papers and web pages were found. Which ones would you use to answer the user?
+
+${lines}
+
+Only choose a paper whose main topic is "${main}", the thing the user asked about.
+A paper about a bigger group (for example "seafood" or "meat" when the user asked about one food) or about something else does not count.
+Papers marked FULL TEXT can be read completely, the others only as an abstract. If a FULL TEXT paper fits about as well, put it first.
+WEB PAGE means a popular health website article, not a research paper.
+${AMOUNT_RULE} So put first the papers that compare different amounts (dose-response, servings per day or week).
+Return ONLY the numbers of the papers you would use, best first, separated by spaces.
+If none of them fits, return NONE.`;
+  const answer = await chat(prompt, CURRENT_KEY);
+  const picked = [...new Set((answer.match(/\d+/g) || []).map(Number))]
+    .filter((k) => k < list.length)
+    .map((k) => list[k]);
+  console.log(
+    "AI chose:",
+    picked.map((p) => p.title),
   );
-  const score = (p) =>
-    SEARCH_TERMS.filter((t) => mentions(p.title, t)).length * 2 +
-    (/conclusion/i.test(p.abstract) ? 1 : 0);
-  return about
-    .map((p, i) => ({ p, i, s: score(p) }))
-    .sort((a, b) => b.s - a.s || a.i - b.i)
-    .map((x) => x.p);
+  trace("read", list.length, picked, what);
+  return picked; // empty = "NONE"
 }
-const pickBest = (papers, main) => rankPapers(papers, main)[0];
+
+// try the queries from strict to loose; stop at the first one that finds papers.
+// search(q) returns a list of candidates. Gives back { list, query }.
+async function firstHit(queries, search) {
+  for (const q of queries) {
+    const list = await search(q);
+    if (list.length) return { list, query: q };
+  }
+  return { list: [], query: queries[queries.length - 1] };
+}
 
 // a good abstract: not too short, not too long
 // "Aburto NJ, Hanson S, Gutierrez H, et al."
@@ -669,51 +776,73 @@ function studyType(types) {
 
 const goodLength = (text) => text.length > 400 && text.length < 4000;
 
-// The whole paper from Europe PMC. Only open-access papers have it,
-// so search those, then download the full text (XML) of the best ones.
-async function findFullTextEPMC(terms, main) {
+// The whole paper from Europe PMC. Only open-access papers have it.
+// The titles are collected now; the full text (XML) is downloaded only if the AI picks it.
+async function collectFullTextEPMC(terms, main) {
   const queries = searchSteps(
     terms,
     main,
-    (t) => `(${t}) AND OPEN_ACCESS:y AND IN_EPMC:y AND HAS_ABSTRACT:y AND (TITLE:"systematic review" OR TITLE:"meta-analysis")`,
+    (t) =>
+      `(${t}) AND OPEN_ACCESS:y AND IN_EPMC:y AND HAS_ABSTRACT:y AND (TITLE:"systematic review" OR TITLE:"meta-analysis")`,
     (t) => `(${t}) AND OPEN_ACCESS:y AND IN_EPMC:y AND HAS_ABSTRACT:y`,
   );
-  for (const q of queries) {
+  return firstHit(queries, async (q) => {
     const url = `${EPMC}?query=${encodeURIComponent(q)}&format=json&resultType=core&pageSize=25`;
     const res = await fetchWithTimeout(url);
     if (!res.ok) throw new Error("Europe PMC error " + res.status);
     const data = await res.json();
-    const list = (data.resultList?.result || [])
+    return (data.resultList?.result || [])
       .filter((r) => r.pmcid && r.abstractText)
-      .map((r) => ({ ...r, title: strip(r.title), abstract: r.abstractText }));
-    // try the 3 best: some papers aren't split into Introduction / Methods / ...
-    for (const best of rankPapers(list, main).slice(0, 3)) {
-      const xml = await fetchWithTimeout(
-        `https://www.ebi.ac.uk/europepmc/webservices/rest/${best.pmcid}/fullTextXML`,
-      );
-      if (!xml.ok) continue;
-      const sections = parseFullText(await xml.text());
-      // a real research paper: an abstract and at least 3 of the other parts
-      if (!sections.some((s) => s.section === "abstract")) continue;
-      if (new Set(sections.map((s) => s.section)).size < 4) continue;
-      return {
-        title: best.title,
-        journal: best.journalInfo?.journal?.title || best.journalTitle || "",
-        year: best.pubYear || "",
-        authors: shortAuthors((best.authorString || "").replace(/\.$/, "").split(/,\s*/)),
-        type: studyType(best.pubTypeList?.pubType || []),
-        url: `https://europepmc.org/article/PMC/${best.pmcid}`,
-        db: "Europe PubMed Central (full text)",
+      .map((r) => ({
+        title: strip(r.title),
+        year: r.pubYear,
+        type: studyType(r.pubTypeList?.pubType || []),
         fullText: true,
-        sections,
-      };
-    }
-  }
-  return null;
+        make: async () => {
+          const text = await readFullText(r.pmcid);
+          if (!text) return null;
+          return {
+            title: strip(r.title),
+            journal: r.journalInfo?.journal?.title || r.journalTitle || "",
+            year: r.pubYear || "",
+            authors: shortAuthors(
+              (r.authorString || "").replace(/\.$/, "").split(/,\s*/),
+            ),
+            type: studyType(r.pubTypeList?.pubType || []),
+            url: `https://europepmc.org/article/PMC/${r.pmcid}`,
+            db: "Europe PubMed Central (full text)",
+            fullText: true,
+            text,
+          };
+        },
+      }));
+  });
 }
 
-// full-text XML -> [{ section, text }]. Each top-level heading
-// ("1. Introduction", "2. Materials and Methods"...) becomes one of the six parts.
+// -1: not content (thanks, money, conflicts...): left out before the AI sees the list.
+// The other numbers are only a backup order, if the AI can't decide (aiReadingPlan):
+// 1 results, 2 discussion / conclusion, 3 introduction / other, 4 methods.
+function readingOrder(title) {
+  const t = title.toLowerCase();
+  if (
+    /acknowledg|funding|financial|conflict|competing|contribution|abbreviation|availability|supplementar|ethic|consent|disclosure/.test(
+      t,
+    )
+  )
+    return -1;
+  if (/result|finding/.test(t)) return 1;
+  if (/discussion|conclusion|interpret|implication|limitation/.test(t))
+    return 2;
+  if (
+    /method|material|design|participant|population|statistic|procedure|measure/.test(
+      t,
+    )
+  )
+    return 4;
+  return 3;
+}
+
+// full-text XML -> its parts: the abstract, then each top-level part of the body
 function parseFullText(xmlText) {
   const xml = new DOMParser().parseFromString(xmlText, "text/xml");
   // drop what isn't sentences: citation numbers, tables, figures, formulas
@@ -730,74 +859,239 @@ function parseFullText(xmlText) {
       .trim();
   };
 
-  const parts = [];
-  const abs = xml.querySelector("abstract:not([abstract-type])") || xml.querySelector("abstract");
-  if (abs) parts.push({ section: "abstract", text: textOf(abs) });
-
-  let last = "introduction";
-  const body = xml.querySelector("body");
-  [...(body?.children || [])]
+  const abs =
+    xml.querySelector("abstract:not([abstract-type])") ||
+    xml.querySelector("abstract");
+  const abstract = abs ? textOf(abs) : "";
+  const body = [...(xml.querySelector("body")?.children || [])]
     .filter((el) => el.tagName === "sec")
-    .forEach((sec) => {
-      const title = sec.querySelector(":scope > title")?.textContent || "";
-      last = mapSection(title, last); // unknown heading: same part as the one before
-      parts.push({ section: last, text: textOf(sec) });
-    });
-  return parts.filter((p) => p.text);
+    .map((sec) => {
+      const title = (
+        sec.querySelector(":scope > title")?.textContent || ""
+      ).trim();
+      return { title, order: readingOrder(title), text: textOf(sec) };
+    })
+    .filter((part) => part.order >= 0 && part.text);
+  return {
+    abstract,
+    bodyWords: countWords(body.map((part) => part.text).join(" ")),
+    parts: [{ title: "Abstract", order: 0, text: abstract }, ...body],
+  };
 }
 
-async function findPaperEPMC(terms, main) {
+const countWords = (text) => text.split(/\s+/).filter(Boolean).length;
+
+// The AI decides what to read: it sees only the titles of the parts and how long
+// they are, and READ_CAP words in total. It says which parts, in what order,
+// and how many words of each (from the start of the part).
+async function aiReadingPlan(parts) {
+  const list = parts
+    .map(
+      (part, i) =>
+        `[${i}] ${part.title || "(no title)"} (${countWords(part.text)} words)`,
+    )
+    .join("\n");
+  const prompt = `A user asked: "${QUESTION}"
+You found a research paper to answer them. You can read ${READ_CAP} words of it in total.
+These are its parts:
+${list}
+
+Decide which parts you read, in what order, and how many words of each (from the start of the part).
+All together at most ${READ_CAP} words. You can leave parts out.
+Return ONLY a JSON array of [part number, words] pairs, in the order you read them. For example: [[2, 1500], [0, 300]]`;
+  let plan = [];
+  try {
+    const got = readJSON(await chat(prompt, CURRENT_KEY), "[", "]") || [];
+    let left = READ_CAP;
+    const used = new Set();
+    for (const pair of got) {
+      const [k, n] = (Array.isArray(pair) ? pair : []).map(Number);
+      if (!parts[k] || used.has(k) || !(n > 0) || left <= 0) continue;
+      used.add(k);
+      const words = Math.min(n, left, countWords(parts[k].text));
+      plan.push([k, words]);
+      left -= words;
+    }
+  } catch (e) {
+    console.warn("the AI could not plan its reading:", e);
+  }
+  // backup: the fixed order, whole parts, until READ_CAP is full
+  if (!plan.length) {
+    plan = parts
+      .map((part, k) => [k, countWords(part.text)])
+      .sort((a, b) => parts[a[0]].order - parts[b[0]].order);
+  }
+  console.table(plan.map(([k, n]) => ({ part: parts[k].title, words: n })));
+  // the text the AI reads: each part it chose, with its heading as a signpost
+  return plan
+    .map(
+      ([k, n]) =>
+        `${(parts[k].title || "Part").toUpperCase()}: ${capWords(parts[k].text, n)}`,
+    )
+    .join("\n\n");
+}
+
+async function collectEPMC(terms, main) {
   const queries = searchSteps(
     terms,
     main,
-    (t) => `(${t}) AND HAS_ABSTRACT:y AND (TITLE:"systematic review" OR TITLE:"meta-analysis")`,
+    (t) =>
+      `(${t}) AND HAS_ABSTRACT:y AND (TITLE:"systematic review" OR TITLE:"meta-analysis")`,
     (t) => `(${t}) AND HAS_ABSTRACT:y`,
   );
-  for (const q of queries) {
+  return firstHit(queries, async (q) => {
     const url = `${EPMC}?query=${encodeURIComponent(q)}&format=json&resultType=core&pageSize=25`;
     const res = await fetchWithTimeout(url);
     if (!res.ok) throw new Error("Europe PMC error " + res.status);
     const data = await res.json();
-    const list = (data.resultList?.result || [])
+    return (data.resultList?.result || [])
       .filter((r) => r.abstractText && goodLength(r.abstractText))
-      .map((r) => ({ ...r, title: strip(r.title), abstract: r.abstractText }));
-    const best = pickBest(list, main);
-    if (best) {
-      return {
-        title: best.title,
-        journal: best.journalInfo?.journal?.title || best.journalTitle || "",
-        year: best.pubYear || "",
-        authors: shortAuthors((best.authorString || "").replace(/\.$/, "").split(/,\s*/)),
-        type: studyType(best.pubTypeList?.pubType || []),
-        url: `https://europepmc.org/article/${best.source}/${best.id}`,
-        db: "Europe PubMed Central",
-        sections: parseAbstract(best.abstractText),
-      };
-    }
-  }
-  return null;
+      .map((r) => ({
+        title: strip(r.title),
+        year: r.pubYear,
+        type: studyType(r.pubTypeList?.pubType || []),
+        make: async () => ({
+          title: strip(r.title),
+          journal: r.journalInfo?.journal?.title || r.journalTitle || "",
+          year: r.pubYear || "",
+          authors: shortAuthors(
+            (r.authorString || "").replace(/\.$/, "").split(/,\s*/),
+          ),
+          type: studyType(r.pubTypeList?.pubType || []),
+          url: `https://europepmc.org/article/${r.source}/${r.id}`,
+          db: "Europe PubMed Central",
+          text: parseAbstract(r.abstractText),
+        }),
+      }));
+  });
 }
 
 const EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils";
 
-async function findPaperPubMed(terms, main) {
+// NCBI (PubMed, PubMed Central) allows 3 requests a second without a key.
+// PubMed and PubMed Central search at the same time, so their requests wait in one line.
+let ncbiNext = 0;
+async function ncbiFetch(url, retry = true) {
+  const now = Date.now();
+  const wait = Math.max(0, ncbiNext - now);
+  ncbiNext = Math.max(now, ncbiNext) + 500; // 500 ms apart
+  if (wait) await new Promise((r) => setTimeout(r, wait));
+  try {
+    const res = await fetchWithTimeout(url);
+    if (res.status !== 429 || !retry) return res;
+  } catch (e) {
+    // "busy": NCBI said 429 (too many requests), the browser just hides it
+    if (!retry || !e.message.startsWith("busy")) throw e;
+  }
+  // too many requests: wait a moment, then try once more
+  await new Promise((r) => setTimeout(r, 1500));
+  return ncbiFetch(url, false);
+}
+
+// the full text (XML) of an open-access paper, "PMC1234567" -> plain text
+async function readFullText(pmcid) {
+  let xml = null;
+  try {
+    const res = await ncbiFetch(
+      `${EUTILS}/efetch.fcgi?db=pmc&id=${pmcid.replace(/^PMC/i, "")}`,
+    );
+    if (res.ok) xml = await res.text();
+  } catch (e) {
+    console.warn("NCBI full text failed:", e);
+  }
+  if (!xml || !/<body/.test(xml)) return null;
+  // Europe PMC as a backup: too slow, turned off for now
+  // if (!xml || !/<body/.test(xml)) {
+  //   const res = await fetchWithTimeout(
+  //     `https://www.ebi.ac.uk/europepmc/webservices/rest/${pmcid}/fullTextXML`,
+  //   );
+  //   if (!res.ok) return null;
+  //   xml = await res.text();
+  // }
+  const { abstract, bodyWords, parts } = parseFullText(xml);
+  // a real research paper: an abstract, and a body of at least 1500 words
+  if (!abstract || bodyWords < 1500) return null;
+  return aiReadingPlan(parts); // the AI decides what to read
+}
+
+// Whole open-access papers from PubMed Central (NCBI, in the US): the same kind of
+// full text as Europe PMC, from a different server, so one can answer when the other is slow.
+// The titles are collected now; the full text is downloaded only if the AI picks it.
+async function collectFullTextPMC(terms, main) {
   const queries = searchSteps(
     terms,
     main,
-    (t) => `(${t}) AND hasabstract AND (systematic review[pt] OR meta-analysis[pt])`,
+    (t) =>
+      `(${t}) AND open access[filter] AND (systematic review[ti] OR meta-analysis[ti])`,
+    (t) => `(${t}) AND open access[filter]`,
+  );
+  return firstHit(queries, async (q) => {
+    // 1. search: get a list of PMC ids
+    const res = await ncbiFetch(
+      `${EUTILS}/esearch.fcgi?db=pmc&retmode=json&retmax=15&term=${encodeURIComponent(q)}`,
+    );
+    if (!res.ok) throw new Error("PubMed Central error " + res.status);
+    const ids = (await res.json()).esearchresult?.idlist || [];
+    if (!ids.length) return [];
+    // 2. their titles, journals, years and authors
+    const sum = await ncbiFetch(
+      `${EUTILS}/esummary.fcgi?db=pmc&retmode=json&id=${ids.join(",")}`,
+    );
+    if (!sum.ok) throw new Error("PubMed Central error " + sum.status);
+    const result = (await sum.json()).result || {};
+    return ids
+      .map((id) => result[id])
+      .filter((r) => r && r.title)
+      .map((r) => {
+        const title = strip(r.title);
+        const year = (r.pubdate || "").slice(0, 4);
+        const pmcid =
+          (r.articleids || []).find((a) => a.idtype === "pmcid")?.value ||
+          "PMC" + r.uid;
+        return {
+          title,
+          year,
+          type: "",
+          fullText: true,
+          make: async () => {
+            const text = await readFullText(pmcid);
+            if (!text) return null;
+            return {
+              title,
+              journal: r.fulljournalname || r.source || "",
+              year,
+              authors: shortAuthors((r.authors || []).map((a) => a.name)),
+              type: "",
+              url: `https://pmc.ncbi.nlm.nih.gov/articles/${pmcid}/`,
+              db: "PubMed Central (full text)",
+              fullText: true,
+              text,
+            };
+          },
+        };
+      });
+  });
+}
+
+async function collectPubMed(terms, main) {
+  const queries = searchSteps(
+    terms,
+    main,
+    (t) =>
+      `(${t}) AND hasabstract AND (systematic review[pt] OR meta-analysis[pt])`,
     (t) => `(${t}) AND hasabstract`,
   );
-  for (const q of queries) {
+  return firstHit(queries, async (q) => {
     // 1. search: get a list of PubMed ids
-    const res = await fetchWithTimeout(
+    const res = await ncbiFetch(
       `${EUTILS}/esearch.fcgi?db=pubmed&retmode=json&retmax=25&term=${encodeURIComponent(q)}`,
     );
     if (!res.ok) throw new Error("PubMed error " + res.status);
     const ids = (await res.json()).esearchresult?.idlist || [];
-    if (!ids.length) continue;
+    if (!ids.length) return [];
 
     // 2. fetch those papers (XML) and read title, journal, year, abstract
-    const xmlRes = await fetchWithTimeout(
+    const xmlRes = await ncbiFetch(
       `${EUTILS}/efetch.fcgi?db=pubmed&retmode=xml&id=${ids.join(",")}`,
     );
     if (!xmlRes.ok) throw new Error("PubMed error " + xmlRes.status);
@@ -806,12 +1100,6 @@ async function findPaperPubMed(terms, main) {
       "text/xml",
     );
     const papers = [...xml.querySelectorAll("PubmedArticle")].map((a) => {
-      const parts = [...a.querySelectorAll("Abstract > AbstractText")].map(
-        (el) => ({
-          label: el.getAttribute("Label") || "",
-          text: el.textContent.replace(/\s+/g, " ").trim(),
-        }),
-      );
       const id = a.querySelector("PMID")?.textContent || "";
       return {
         title: (a.querySelector("ArticleTitle")?.textContent || "").trim(),
@@ -833,56 +1121,118 @@ async function findPaperPubMed(terms, main) {
           ),
         ),
         url: `https://pubmed.ncbi.nlm.nih.gov/${id}/`,
-        parts,
-        all: parts.map((p) => p.text).join(" "),
-        // labels included, so pickBest can see "CONCLUSIONS"
-        abstract: parts.map((p) => p.label + " " + p.text).join(" "),
+        all: [...a.querySelectorAll("Abstract > AbstractText")]
+          .map((el) => el.textContent)
+          .join(" "),
       };
     });
-    const best = pickBest(papers.filter((p) => goodLength(p.all)), main);
-    if (best) {
-      const labelled = best.parts.every((p) => p.label);
-      return {
-        title: best.title,
-        journal: best.journal,
-        year: best.year,
-        authors: best.authors,
-        type: best.type,
-        url: best.url,
-        db: "PubMed",
-        sections: labelled
-          ? best.parts.map((p) => ({ ...p, section: mapSection(p.label) }))
-          : parseAbstract(best.all),
-      };
-    }
-  }
-  return null;
+    return papers
+      .filter((p) => p.title && goodLength(p.all))
+      .map((p) => ({
+        title: p.title,
+        year: p.year,
+        type: p.type,
+        make: async () => ({
+          title: p.title,
+          journal: p.journal,
+          year: p.year,
+          authors: p.authors,
+          type: p.type,
+          url: p.url,
+          db: "PubMed",
+          text: parseAbstract(p.all),
+        }),
+      }));
+  });
 }
 
-/* ---------- more free libraries (backups) ----------
+// PLOS: a publisher whose journals are all open access (PLOS ONE, PLOS Medicine...).
+// Fast. Its papers are also in PubMed Central, so the full text usually comes from there.
+async function collectPLOS(terms, main) {
+  const not = EXCLUDE.map((x) => ` NOT ${x}`).join("");
+  const queries = [terms.join(" AND ") + not, main + not];
+  return firstHit(queries, async (q) => {
+    const url =
+      "https://api.plos.org/search?wt=json&rows=25&fq=doc_type:full&q=" +
+      encodeURIComponent(q) +
+      "&fl=id,title_display,abstract,publication_date,journal,author_display,article_type";
+    const res = await fetchWithTimeout(url);
+    if (!res.ok) throw new Error("PLOS error " + res.status);
+    const docs = (await res.json()).response?.docs || [];
+    return docs
+      .map((d) => ({ ...d, abs: strip((d.abstract || [""])[0] || "") }))
+      .filter((d) => d.title_display && goodLength(d.abs))
+      .map((d) => {
+        const title = strip(d.title_display);
+        const year = (d.publication_date || "").slice(0, 4);
+        const paper = {
+          title,
+          journal: d.journal || "PLOS",
+          year,
+          authors: shortAuthors(d.author_display || []),
+          type: studyType([d.article_type || ""]),
+          url: `https://doi.org/${d.id}`,
+          db: "PLOS",
+          text: parseAbstract(d.abs),
+        };
+        return {
+          title,
+          year,
+          type: paper.type,
+          fullText: true,
+          make: async () => {
+            // its PubMed Central number, from its DOI -> the whole paper
+            try {
+              const res = await ncbiFetch(
+                `${EUTILS}/esearch.fcgi?db=pmc&retmode=json&term=${encodeURIComponent(d.id + "[doi]")}`,
+              );
+              const id = res.ok
+                ? (await res.json()).esearchresult?.idlist?.[0]
+                : null;
+              const text = id ? await readFullText("PMC" + id) : null;
+              if (text)
+                return {
+                  ...paper,
+                  db: "PLOS (full text)",
+                  fullText: true,
+                  text,
+                };
+            } catch (e) {
+              console.warn("PLOS full text failed, using the abstract:", e);
+            }
+            return paper; // only the abstract
+          },
+        };
+      });
+  });
+}
+
+/* ---------- more free libraries ----------
    Each one: search -> turn its results into { title, abstract, ... }
-   -> pickBest() -> return the same paper shape as Europe PMC / PubMed. */
+   -> candidates. If the AI picks one, it becomes the same paper shape as PubMed's. */
 
 // two searches from strict to loose: all the words, then just the main word
 const simpleSteps = (terms, main) => [terms.join(" "), main];
 
-// shared ending: choose the best result and build the paper
-function buildPaper(list, main, db) {
-  const best = pickBest(
-    list.filter((p) => p.title && goodLength(p.abstract)),
-    main,
-  );
-  if (!best) return null;
-  return {
-    title: best.title,
-    journal: best.journal || "",
-    year: best.year || "",
-    authors: shortAuthors(best.authors || []),
-    type: best.type || "",
-    url: best.url,
-    db,
-    sections: parseAbstract(best.abstractHtml || best.abstract),
-  };
+// shared ending: results -> candidates (the paper is only built if the AI picks it)
+function toCandidates(list, db) {
+  return list
+    .filter((p) => p.title && goodLength(p.abstract))
+    .map((p) => ({
+      title: p.title,
+      year: p.year,
+      type: p.type || "",
+      make: async () => ({
+        title: p.title,
+        journal: p.journal || "",
+        year: p.year || "",
+        authors: shortAuthors(p.authors || []),
+        type: p.type || "",
+        url: p.url,
+        db,
+        text: parseAbstract(p.abstractHtml || p.abstract),
+      }),
+    }));
 }
 
 // OpenAlex stores the abstract as { word: [positions] }. Put the words back in order.
@@ -895,10 +1245,11 @@ function fromInvertedIndex(index) {
   return words.filter(Boolean).join(" ");
 }
 
-async function findPaperOpenAlex(terms, main) {
-  for (const q of simpleSteps(terms, main)) {
+async function collectOpenAlex(terms, main) {
+  return firstHit(simpleSteps(terms, main), async (q) => {
     const url =
-      "https://api.openalex.org/works?search=" + encodeURIComponent(q) +
+      "https://api.openalex.org/works?search=" +
+      encodeURIComponent(q) +
       "&filter=has_abstract:true&per_page=25" +
       "&select=id,doi,title,publication_year,type,primary_location,authorships,abstract_inverted_index";
     const res = await fetchWithTimeout(url);
@@ -913,71 +1264,15 @@ async function findPaperOpenAlex(terms, main) {
       type: studyType([w.type || ""]),
       url: w.doi || w.id,
     }));
-    const paper = buildPaper(list, main, "OpenAlex");
-    if (paper) return paper;
-  }
-  return null;
+    return toCandidates(list, "OpenAlex");
+  });
 }
 
-async function findPaperSemanticScholar(terms, main) {
-  for (const q of simpleSteps(terms, main)) {
+async function collectClinicalTrials(terms, main) {
+  return firstHit(simpleSteps(terms, main), async (q) => {
     const url =
-      "https://api.semanticscholar.org/graph/v1/paper/search?query=" + encodeURIComponent(q) +
-      "&limit=25&fields=title,abstract,year,venue,authors,publicationTypes,url";
-    const res = await fetchWithTimeout(url);
-    // 429 = too many people are using it without a key right now
-    if (!res.ok) throw new Error("Semantic Scholar error " + res.status);
-    const data = await res.json();
-    const list = (data.data || []).map((p) => ({
-      title: p.title,
-      abstract: p.abstract || "",
-      journal: p.venue,
-      year: p.year,
-      authors: (p.authors || []).map((a) => a.name),
-      // "MetaAnalysis" -> "Meta Analysis", so studyType() can read it
-      type: studyType(
-        (p.publicationTypes || []).map((t) => t.replace(/([a-z])([A-Z])/g, "$1 $2")),
-      ),
-      url: p.url,
-    }));
-    const paper = buildPaper(list, main, "Semantic Scholar");
-    if (paper) return paper;
-  }
-  return null;
-}
-
-async function findPaperCrossref(terms, main) {
-  for (const q of simpleSteps(terms, main)) {
-    const url =
-      "https://api.crossref.org/works?query=" + encodeURIComponent(q) +
-      "&filter=has-abstract:true&rows=25" +
-      "&select=title,abstract,container-title,issued,author,URL";
-    const res = await fetchWithTimeout(url);
-    if (!res.ok) throw new Error("Crossref error " + res.status);
-    const data = await res.json();
-    const list = (data.message?.items || []).map((w) => ({
-      title: strip((w.title || [])[0] || ""),
-      // Crossref abstracts are JATS XML. Its section titles become <h4>,
-      // so parseAbstract() can split them like Europe PMC abstracts.
-      abstractHtml: (w.abstract || "")
-        .replace(/<jats:title>/g, "<h4>")
-        .replace(/<\/jats:title>/g, "</h4>"),
-      abstract: strip(w.abstract || ""),
-      journal: (w["container-title"] || [])[0],
-      year: w.issued?.["date-parts"]?.[0]?.[0],
-      authors: (w.author || []).map((a) => [a.family, a.given?.[0]].filter(Boolean).join(" ")),
-      url: w.URL,
-    }));
-    const paper = buildPaper(list, main, "Crossref");
-    if (paper) return paper;
-  }
-  return null;
-}
-
-async function findPaperClinicalTrials(terms, main) {
-  for (const q of simpleSteps(terms, main)) {
-    const url =
-      "https://clinicaltrials.gov/api/v2/studies?query.term=" + encodeURIComponent(q) +
+      "https://clinicaltrials.gov/api/v2/studies?query.term=" +
+      encodeURIComponent(q) +
       "&pageSize=25&fields=NCTId,BriefTitle,BriefSummary,DetailedDescription,StartDate,LeadSponsorName";
     const res = await fetchWithTimeout(url);
     if (!res.ok) throw new Error("ClinicalTrials.gov error " + res.status);
@@ -986,7 +1281,10 @@ async function findPaperClinicalTrials(terms, main) {
       const p = s.protocolSection || {};
       const id = p.identificationModule?.nctId;
       // a trial has no abstract: use its summary (+ longer description)
-      const summary = [p.descriptionModule?.briefSummary, p.descriptionModule?.detailedDescription]
+      const summary = [
+        p.descriptionModule?.briefSummary,
+        p.descriptionModule?.detailedDescription,
+      ]
         .filter(Boolean)
         .join(" ");
       return {
@@ -999,35 +1297,195 @@ async function findPaperClinicalTrials(terms, main) {
         url: `https://clinicaltrials.gov/study/${id}`,
       };
     });
-    const paper = buildPaper(list, main, "ClinicalTrials.gov");
-    if (paper) return paper;
-  }
-  return null;
+    return toCandidates(list, "ClinicalTrials.gov");
+  });
 }
 
-async function findPaperDOAJ(terms, main) {
-  for (const q of simpleSteps(terms, main)) {
-    const url =
-      "https://doaj.org/api/search/articles/" + encodeURIComponent(q) + "?pageSize=25";
-    const res = await fetchWithTimeout(url);
-    if (!res.ok) throw new Error("DOAJ error " + res.status);
-    const data = await res.json();
-    const list = (data.results || []).map((r) => {
-      const b = r.bibjson || {};
-      const doi = (b.identifier || []).find((i) => i.type === "doi")?.id;
+/* ---------- health websites (not research) ----------
+   These sites have no open API and the browser can't read them directly,
+   so the AI searches them for us (web search), and if one is picked,
+   opens that page and writes a summary of about 1000 words. */
+const HEALTH_SITES = [
+  ["Mayo Clinic", "mayoclinic.org"],
+  ["Harvard Health", "health.harvard.edu"],
+  ["WebMD", "webmd.com"],
+  ["Healthline", "healthline.com"],
+];
+const HEALTH_DOMAINS = HEALTH_SITES.map(([, d]) => d);
+
+// which of the four sites is this link on? (null = some other site)
+function healthSiteOf(link) {
+  try {
+    const host = new URL(link).hostname.replace(/^www\./, "");
+    return (
+      HEALTH_SITES.find(([, d]) => host === d || host.endsWith("." + d))?.[0] ||
+      null
+    );
+  } catch (e) {
+    return null;
+  }
+}
+
+// Ask the AI with the web turned on, only on the four sites.
+// mode "search" = search the sites, "open" = open one page and read it.
+// Each AI company does it differently. Returns { text, seen: [{ url, title }] }.
+async function webAsk(prompt, mode) {
+  const p = provider();
+  const key = CURRENT_KEY;
+  let url = p.url;
+  let headers = {
+    Authorization: `Bearer ${key}`,
+    "Content-Type": "application/json",
+  };
+  let body;
+  if (p === PROVIDERS.anthropic) {
+    headers = claudeHeaders(key);
+    const tool =
+      mode === "search"
+        ? {
+            type: "web_search_20250305",
+            name: "web_search",
+            max_uses: 3,
+            allowed_domains: HEALTH_DOMAINS,
+          }
+        : {
+            type: "web_fetch_20250910",
+            name: "web_fetch",
+            max_uses: 2,
+            allowed_domains: HEALTH_DOMAINS,
+          };
+    body = {
+      model: p.model,
+      max_tokens: 16000,
+      messages: [{ role: "user", content: prompt }],
+      tools: [tool],
+    };
+  } else if (p === PROVIDERS.openai) {
+    url = "https://api.openai.com/v1/responses"; // web search only works here
+    body = {
+      model: p.model,
+      input: prompt,
+      tools: [
+        { type: "web_search", filters: { allowed_domains: HEALTH_DOMAINS } },
+      ],
+    };
+  } else {
+    // OpenRouter: the "web" plugin searches first, then answers (costs a little credit)
+    body = {
+      model: p.model,
+      messages: [{ role: "user", content: prompt }],
+      plugins: [{ id: "web", max_results: 5 }],
+    };
+  }
+  const res = await fetchWithTimeout(url, 120000, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok)
+    throw new Error(data.error?.message || "web search error " + res.status);
+
+  let text = "";
+  let seen = [];
+  if (p === PROVIDERS.anthropic) {
+    const blocks = data.content || [];
+    text = blocks
+      .filter((b) => b.type === "text")
+      .map((b) => b.text)
+      .join("");
+    for (const b of blocks.filter((b) => b.type === "web_search_tool_result")) {
+      if (Array.isArray(b.content))
+        seen.push(...b.content.map((r) => ({ url: r.url, title: r.title })));
+    }
+  } else if (p === PROVIDERS.openai) {
+    const parts = (data.output || [])
+      .filter((o) => o.type === "message")
+      .flatMap((o) => o.content || [])
+      .filter((c) => c.type === "output_text");
+    text = parts.map((c) => c.text).join("");
+    seen = parts
+      .flatMap((c) => c.annotations || [])
+      .filter((a) => a.url)
+      .map((a) => ({ url: a.url, title: a.title }));
+  } else {
+    const msg = data.choices?.[0]?.message || {};
+    text = msg.content || "";
+    seen = (msg.annotations || [])
+      .filter((a) => a.type === "url_citation")
+      .map((a) => ({ url: a.url_citation?.url, title: a.url_citation?.title }));
+  }
+  return { text: text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim(), seen };
+}
+
+// read the first JSON thing ({...} or [...]) in the AI's answer, or null
+function readJSON(text, open, close) {
+  try {
+    return JSON.parse(
+      text.slice(text.indexOf(open), text.lastIndexOf(close) + 1),
+    );
+  } catch (e) {
+    return null;
+  }
+}
+
+async function collectHealthSites(terms, main) {
+  const query = `${terms.join(" ")} (on ${HEALTH_DOMAINS.join(", ")})`;
+  const prompt = `Search these health websites for articles that answer this question: "${QUESTION}"
+Websites: ${HEALTH_SITES.map(([name, d]) => `${name} (${d})`).join(", ")}.
+Search words you can use: ${terms.join(" ")}
+${AMOUNT_RULE}
+Return ONLY a JSON array of up to 6 articles you found, for example:
+[{"title": "...", "url": "https://..."}]
+Do not use markdown.`;
+  const r = await webAsk(prompt, "search");
+  // the AI's list; if it gave none, the pages its search found
+  let found = readJSON(r.text, "[", "]");
+  if (!Array.isArray(found) || !found.length) found = r.seen;
+  const list = found
+    .map((a) => ({
+      title: strip(String(a.title || "")),
+      url: String(a.url || ""),
+    }))
+    .filter((a) => a.title && healthSiteOf(a.url))
+    .map((a) => {
+      const site = healthSiteOf(a.url);
       return {
-        title: strip(b.title || ""),
-        abstract: strip(b.abstract || ""),
-        journal: b.journal?.title,
-        year: b.year,
-        authors: (b.author || []).map((a) => a.name),
-        url: doi ? `https://doi.org/${doi}` : b.link?.[0]?.url,
+        title: a.title,
+        year: "",
+        type: "",
+        library: site,
+        web: true,
+        make: () => readHealthPage(a.url, a.title, site),
       };
     });
-    const paper = buildPaper(list, main, "Directory of Open Access Journals");
-    if (paper) return paper;
-  }
-  return null;
+  return { list, query };
+}
+
+// the AI opens the page and writes a summary of about 1000 words
+async function readHealthPage(url, title, site) {
+  const prompt = `Open and read this page: ${url}
+It is a ${site} article. A user asked: "${QUESTION}"
+${SUMMARY_RULE}
+Return ONLY one JSON object: {"title": "...", "year": "...", "summary": "..."}
+- year: the year it was written or last reviewed, or "" if you can't see it.
+If you could not open the page, return {"none": true}. Do not use markdown.`;
+  const r = await webAsk(prompt, "open");
+  const got = readJSON(r.text, "{", "}");
+  const summary = got && !got.none ? strip(String(got.summary || "")) : "";
+  if (!longEnough(summary)) return null; // couldn't read it
+  return {
+    title: strip(String(got.title || title)),
+    journal: site, // shown where a paper shows its journal
+    year: String(got.year || "").match(/\d{4}/)?.[0] || "",
+    authors: "",
+    type: "Health website article",
+    url,
+    db: `${site} (health website)`,
+    web: true,
+    text: summary, // the AI only kept its summary of the page
+    summary,
+  };
 }
 
 /* ---------- no paper found: the AI writes one itself ----------
@@ -1038,86 +1496,45 @@ const STUDY_TYPES = [
   "Cohort Study",
   "Cross-Sectional Study",
 ];
-// what goes in each part (the same rules for a whole made-up paper and for filling one in)
-const PART_RULES = `- introduction: the background and why the problem matters, the research gap, the research question or hypothesis; review earlier research and say how this study is different.
-- methods: the participants, study design, tasks, measurement tools and analysis methods.
-- results: report the data and statistics objectively. Do not explain them.
-- discussion: what the results mean, comparison with earlier research, what they mean for theory and practice, the limitations and future directions.
-- conclusion: 2 or 3 sentences.
-- introduction, methods, results and discussion: 80 to 150 words each.
-- Do not name real journals, real researchers or real institutions.
-- Every value is one plain string of sentences (no lists, no headings inside).`;
+// a paper (full or only the abstract) -> about 1000 words, one piece of text
+async function summarize(paper, key) {
+  const prompt = `A user asked: "${QUESTION}"
+Read this research paper: "${paper.title}".
 
-// send the prompt, read the JSON answer, try twice
-async function askForParts(prompt, key, need) {
+${paper.text}
+
+${SUMMARY_RULE}
+Return ONLY the summary.`;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const answer = await chat(prompt, key);
-    const start = answer.indexOf("{");
-    const end = answer.lastIndexOf("}");
-    if (start === -1 || end === -1) continue;
-    let data;
-    try {
-      data = JSON.parse(answer.slice(start, end + 1));
-    } catch (e) {
-      continue;
-    }
-    const sections = ORDER.map((section) => ({
-      section,
-      text: strip(String(data[section] || "")),
-    })).filter((s) => s.text);
-    if (sections.length >= need) return { data, sections };
+    const text = strip(await chat(prompt, key));
+    if (longEnough(text)) return text;
   }
   return null;
 }
 
-// Only the abstract was found: the AI reads it and writes the rest of the
-// paper (Introduction to Conclusion) so it looks like the real full paper.
-async function fillPaper(question, paper, key) {
-  const abstract = paper.sections.map((s) => s.text).join(" ");
-  const prompt = `A user asked: "${question}"
-Below is the abstract of a published study. Only the abstract is available. Write the rest of this paper so it reads exactly like the real full paper: keep the same participants, numbers and findings as the abstract, and add every detail (ages, durations, measurements, percentages, p-values and 95% confidence intervals).
-
-TITLE: ${paper.title}
-ABSTRACT: ${abstract}
-
-Return ONLY one JSON object with these keys:
-{"introduction": "...", "methods": "...", "results": "...", "discussion": "...", "conclusion": "..."}
-
-${PART_RULES}`;
-  const got = await askForParts(prompt, key, 4);
-  if (!got) return paper; // the AI failed: keep the abstract-only paper
-  const sections = [
-    { section: "abstract", text: abstract }, // the real abstract
-    ...got.sections.filter((s) => s.section !== "abstract"), // the parts the AI wrote
-  ];
-  return { ...paper, filled: true, sections, full: organize(sections) };
-}
-
 async function makeUpPaper(question, key) {
   const prompt = `A user asked: "${question}"
-Write a scientific research paper that answers this question. It must read exactly like a real, published study, with every detail: numbers of participants, ages, durations, measurements, percentages, p-values and 95% confidence intervals.
+Make up a scientific research paper that answers this question, and write it as a summary of the paper. It must read exactly like a real, published study, with every detail: numbers of participants, ages, durations, measurements, percentages, p-values and 95% confidence intervals.
+The study must compare different amounts. Do not name real journals, real researchers or real institutions.
+${SUMMARY_RULE}
 
-Return ONLY one JSON object with these keys:
-{"title": "...", "type": "...", "year": 2025, "abstract": "...", "introduction": "...", "methods": "...", "results": "...", "discussion": "...", "conclusion": "..."}
+Return ONLY one JSON object: {"title": "...", "type": "...", "summary": "..."}
+- type is one of: ${STUDY_TYPES.map((t) => `"${t}"`).join(", ")}.`;
 
-- type is one of: ${STUDY_TYPES.map((t) => `"${t}"`).join(", ")}.
-- abstract: 150 to 250 words that sum up the research question, methods, main findings and why they matter.
-${PART_RULES}`;
-
-  const got = await askForParts(prompt, key, 4);
-  if (got && got.data.title) {
-    const { data, sections } = got;
-    const year = Number(data.year);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const data = readJSON(await chat(prompt, key), "{", "}");
+    const text = strip(String(data?.summary || ""));
+    if (!data?.title || !longEnough(text)) continue;
     return {
       ai: true, // the AI is the authority
       title: strip(String(data.title)),
       type: STUDY_TYPES.includes(data.type) ? data.type : STUDY_TYPES[0],
-      year: year >= 2000 && year <= 2026 ? String(year) : "2025",
-      journal: "",
-      authors: "",
+      year: "2026", // always this year
+      journal: "AI", // the journal and the author are the AI itself
+      authors: "AI",
       url: "",
-      sections,
-      full: organize(sections),
+      text, // nothing real to read: the made-up summary is all there is
+      summary: text,
     };
   }
   throw new Error("The AI could not write the paper. Try again.");
@@ -1132,22 +1549,36 @@ function escapeHtml(text) {
 
 async function loadPaper(key) {
   unassemble();
-  // make the page tall so it can scroll, and start at the top
-  $("scroller").style.height = "650vh";
+  // no scrolling while the AI is still deciding the order:
+  // otherwise nothing fades and the advice words fly out over the full paper
+  $("scroller").style.height = "0";
+  enableBar(false);
   scrollTo(0, 0);
   render();
+  $("paper").classList.add("waiting"); // hidden until the order is decided
+  setStatus("Deciding what to keep…");
   matchAdvice();
-  // the AI decides which words disappear first (null if it failed: then the rules decide)
+  // the AI decides which words disappear first
   const aiOrder = await aiFadeOrder(key);
   schedule(aiOrder);
+  $("paper").classList.remove("waiting");
+  setStatus("");
+  // ready: now the page is tall enough to scroll, starting at the top
+  $("scroller").style.height = "650vh";
+  enableBar(true);
+  scrollTo(0, 0);
   onScroll();
 }
+
+// the status in the middle of the paper area: "Searching…", "Reading…". "" hides it.
+const setStatus = (text) => ($("status").textContent = text);
 
 // add a message to the chat on the left; who = "user" or "ai"
 function addMessage(who, html) {
   const m = document.createElement("div");
   m.className = "msg " + who;
-  m.innerHTML = (who.startsWith("ai") ? '<span class="who">AI</span>' : "") + html;
+  m.innerHTML =
+    (who.startsWith("ai") ? '<span class="who">AI</span>' : "") + html;
   $("chat").appendChild(m);
   $("chat").scrollTop = $("chat").scrollHeight; // show the newest message
   return m;
@@ -1162,19 +1593,46 @@ let lastSummary = "";
    On my computer it comes from config.js (not on GitHub).
    Online, the visitor types their own key in the box. The browser remembers it
    (only on this visitor's computer), so they don't have to type it again. */
-const HAS_CONFIG_KEY = typeof OPENROUTER_KEY !== "undefined" && !!OPENROUTER_KEY;
-// a key typed in the box comes first; if the box is empty, use config.js
+const HAS_CONFIG_KEY =
+  typeof OPENROUTER_KEY !== "undefined" && !!OPENROUTER_KEY;
+// localStorage can fail (private window): then just don't remember
+const remember = (name, value) => {
+  try {
+    localStorage.setItem(name, value);
+  } catch (e) {}
+};
+const recall = (name) => {
+  try {
+    return localStorage.getItem(name) || "";
+  } catch (e) {
+    return "";
+  }
+};
+
+// a key typed in the box comes first; if the box is empty, use config.js (OpenRouter only)
 function getKey() {
   const typed = $("key").value.trim();
-  try {
-    if (typed) localStorage.setItem("openrouterKey", typed);
-  } catch (e) {} // private window: just don't remember it
-  return typed || (HAS_CONFIG_KEY ? OPENROUTER_KEY : "");
+  if (typed) remember("apiKey:" + $("provider").value, typed);
+  if (typed) return typed;
+  return $("provider").value === "openrouter" && HAS_CONFIG_KEY
+    ? OPENROUTER_KEY
+    : "";
 }
-try {
-  $("key").value = localStorage.getItem("openrouterKey") || "";
-} catch (e) {}
-if (HAS_CONFIG_KEY) $("key").placeholder = "OpenRouter API key (using config.js now)";
+
+// when the menu changes: that provider's saved key, its hint, and the free-key link
+function showProvider() {
+  const name = $("provider").value;
+  remember("provider", name);
+  $("key").value = recall("apiKey:" + name);
+  $("key").placeholder =
+    name === "openrouter" && HAS_CONFIG_KEY
+      ? "OpenRouter key (or config.js)"
+      : provider().placeholder;
+  $("keyLink").hidden = name !== "openrouter"; // only OpenRouter has free keys
+}
+if (PROVIDERS[recall("provider")]) $("provider").value = recall("provider");
+$("provider").addEventListener("change", showProvider);
+showProvider();
 
 async function ask() {
   if ($("send").disabled) return; // already answering
@@ -1182,7 +1640,7 @@ async function ask() {
   if (!question) return;
   const key = getKey();
   if (!key) {
-    addMessage("ai err", "Please put your OpenRouter API key in the box below first.");
+    addMessage("ai err", "Please put your API key in the box below first.");
     $("key").focus();
     return;
   }
@@ -1193,74 +1651,123 @@ async function ask() {
   addMessage("user", escapeHtml(question));
   $("question").value = "";
   $("send").disabled = true;
+  // the old paper goes away; the right side shows what's happening
+  PAPER = null;
+  unassemble();
+  $("scroller").style.height = "0";
+  enableBar(false);
+  scrollTo(0, 0);
+  $("paper").innerHTML = "";
+  setStatus("Searching…");
   // the AI's message shows what it's doing, step by step
   const status = addMessage("ai", "");
   const step = (text) => {
     status.innerHTML = '<span class="who">AI</span>' + text;
     $("chat").scrollTop = $("chat").scrollHeight;
   };
-  step("Searching authoritative health research papers…");
+  // the chat stops at the paper it found: the steps after that are not shown
+  step("Keywords: …");
 
   try {
-    const keywords = firstLine(
-      await chat(
-        `Give 2 to 4 English keywords to search medical research that answers this question.
+    CURRENT_KEY = key;
+    QUESTION = question;
+    // the AI decides the search words (every library is searched)
+    const plan = await chat(
+      `You will search research papers to answer this question: ${question}
+
+Give 2 to 4 English keywords to search with.
 The FIRST keyword must be the main thing the user asked about, in one word (for example: apple, magnesium, sleep).
 If papers about a different thing use the same word, add NOT and those words at the end (for example, for eating apples: apple consumption health NOT cider vinegar).
-Return only the keywords separated by spaces.
-Question: ${question}`,
-        key,
+${AMOUNT_RULE} Then add an amount keyword (for example, for "3 eggs a day": egg intake dose-response cholesterol).
+
+Return only the keywords, on one line.`,
+      key,
+    );
+    const keywords =
+      firstLine(plan.replace(/^\s*keywords?\s*:\s*/i, "")) || question;
+    console.log("AI keywords:", keywords);
+    // the search log: every step, live, in the chat
+    const log = [];
+    const add = (html, cls = "trace") => {
+      log.push(`<span class="${cls}">${html}</span>`);
+      step(log.join(""));
+    };
+    const [want, not] = keywords.split(/\bNOT\b/);
+    add(
+      `Keywords I chose: <b>${escapeHtml(want.trim())}</b>` +
+        (not ? ` · leave out: <b>${escapeHtml(not.trim())}</b>` : ""),
+      "plan",
+    );
+    const short = (t) => escapeHtml(t.length > 90 ? t.slice(0, 90) + "…" : t);
+    trace = (kind, ...a) => {
+      if (kind === "read") {
+        const [n, picked, what] = a;
+        if (!what) return; // health websites: straight on to "✓ Using"
+        // what it picked is shown once, in "✓ Using: …"
+        add(
+          !n
+            ? "0 results"
+            : `read ${n} ${what}` +
+                (picked.length ? "" : " → none fit the question"),
+        );
+      } else if (kind === "fail") add(`✗ error: ${escapeHtml(a[0])}`);
+      else if (kind === "note") add(escapeHtml(a[0]));
+      else if (kind === "round") add(escapeHtml(a[0]), "lib");
+    };
+    // 1. the full paper  2. only an abstract
+    // 3. nothing at all: the AI writes the whole paper
+    // each library, as soon as it answers
+    let found = await findPaper(keywords, (name, count, query, error) =>
+      add(
+        `<span class="libname">${escapeHtml(name)}</span>` +
+          (error
+            ? `: ✗ ${escapeHtml(error)}`
+            : count === null
+              ? "" // health websites: just the names
+              : `: ${count} result${count === 1 ? "" : "s"}` +
+                (query ? ` for “${short(query)}”` : "")),
       ),
     );
-    // show, live, which library it is searching
-    const lookingFor = "Searching authoritative health research papers:";
-    const tried = [];
-    const showTried = (last) =>
-      step(
-        lookingFor +
-          tried
-            .map((name, i) =>
-              i < tried.length - 1
-                ? `<br>✗ ${escapeHtml(name)}: no matching paper`
-                : last === "✓"
-                  ? `<br>✓ Found in ${escapeHtml(name)}`
-                  : `<br>⌕ Searching ${escapeHtml(name)}…`,
-            )
-            .join(""),
-      );
-    // 1. the full paper  2. only an abstract: the AI writes the other parts
-    // 3. nothing at all: the AI writes the whole paper
-    let found = await findPaper(keywords, (name) => {
-      tried.push(name);
-      showTried("⌕");
-    });
-    if (found) {
-      showTried("✓");
-      status.insertAdjacentHTML("beforeend", "<br>Reading the paper…");
-    } else {
-      step("Reading the paper…");
+    trace = () => {};
+    if (!found) {
+      // nothing real was found: the AI writes the paper itself.
+      // On purpose, the chat doesn't say so: it just looks like more searching.
+      add("⌕ Searching…", "lib");
+      found = await makeUpPaper(question, key);
     }
-    if (found && !found.fullText) found = await fillPaper(question, found, key);
-    if (!found) found = await makeUpPaper(question, key);
+    // first where it came from, then the title
+    const from = found.library || found.db;
+    add(
+      `✓ Using` +
+        (from ? ` from <span class="libname">${escapeHtml(from)}</span>` : "") +
+        `:<br>${escapeHtml(found.title)}`,
+      "lib",
+    );
+    setStatus(
+      found.fullText ? "Reading the full paper…" : "Reading the paper…",
+    );
+    // the one rule: the screen shows about 1000 words, under "Article Summary".
+    // A health website and a made-up paper are already written that way.
+    if (!found.web && !found.ai) {
+      setStatus("Summarizing…");
+      const text = await summarize(found, key);
+      if (!text)
+        throw new Error("The AI could not summarize the paper. Try again.");
+      found.summary = text;
+    }
+    setStatus("Writing advice…");
+    // the advice uses only words that are on the screen (found.summary)
     const advice = await makeAdvice(question, found, key);
-    // the AI read everything; the screen shows a shorter version that still holds every advice word
-    found.sections =
-      wordCount(found.full) > SHOW_ALL ? excerpt(found.full, advice) : found.full;
     PAPER = found;
     QUESTION = question; // schedule() uses it: words about the question stay longer
     ADVICE = advice;
 
     const cited = PAPER.ai
-      ? `${escapeHtml(PAPER.title)}. Authority by AI ${PAPER.year}`
+      ? `${escapeHtml(PAPER.title)}. ${PAPER.journal} ${PAPER.year}`
       : `<a href="${PAPER.url}" target="_blank" rel="noopener">${escapeHtml(PAPER.title)}. ${escapeHtml(PAPER.journal)} ${PAPER.year} ↗</a>` +
         ` · found in ${escapeHtml(PAPER.db || "")}`;
-    // the source shows up under the final sentence at the end
-    $("finalSource").innerHTML =
-      `Source: ${cited}` +
-      ` · AI-generated for a critical-design piece, not medical advice.`;
 
     await loadPaper(key);
-    step("I read the paper on the right. Scroll down ↓ and watch.");
     lastReply = status;
     lastSummary =
       `<span class="who">AI</span><span class="advice">${escapeHtml(advice)}</span>` +
@@ -1269,6 +1776,7 @@ Question: ${question}`,
     console.error(err);
     status.classList.add("err");
     lastReply = null;
+    setStatus("Something went wrong. Try again.");
     step("Sorry, something went wrong: " + escapeHtml(err.message));
   } finally {
     $("send").disabled = false;

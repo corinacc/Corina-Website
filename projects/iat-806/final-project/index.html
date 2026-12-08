@@ -25,20 +25,29 @@
         <div class="chatPane">
           <div class="chat" id="chat">
             <div class="msg ai">
-              <span class="who">AI</span>Hi! Ask me what to eat or take. I'll
-              find real research and tell you what to do.
+              <span class="who">AI</span>Ask me any nutrition question you
+              want to know. I will give you professional advice.
             </div>
           </div>
-          <!-- the visitor's own OpenRouter key (hidden when config.js has one) -->
+          <!-- pick the AI, then paste your own key for it -->
           <div class="keyRow" id="keyRow">
+            <select id="provider" title="Which AI">
+              <option value="openrouter">OpenRouter</option>
+              <option value="openai">GPT</option>
+              <option value="anthropic">Claude</option>
+            </select>
             <input
               id="key"
               type="password"
-              placeholder="Your OpenRouter API key (sk-or-…)"
+              placeholder="OpenRouter key"
               autocomplete="off"
             />
-            <a href="https://openrouter.ai/keys" target="_blank" rel="noopener"
-              >Get a free key ↗</a
+            <a
+              id="keyLink"
+              href="https://openrouter.ai/keys"
+              target="_blank"
+              rel="noopener"
+              >Get free key ↗</a
             >
           </div>
           <div class="composer">
@@ -52,14 +61,37 @@
           </div>
         </div>
 
-        <!-- RIGHT: the paper -->
+        <!-- RIGHT: the paper, and under it the bar -->
+        <div class="paperPane">
         <div class="stage" id="stage">
           <div class="paper" id="paper">
             <div class="empty">The research paper will appear here.</div>
           </div>
+          <!-- what's happening right now: "Searching…", "Reading…" -->
+          <div class="status" id="status"></div>
           <div class="finalLine" id="finalLine"></div>
-          <!-- where the advice came from: shows up under the final sentence -->
-          <div class="finalSource" id="finalSource"></div>
+          <!-- the stamp: comes down under the final sentence, no source shown -->
+          <img class="stamp" id="stamp" src="stamp.png" alt="Authoritative article stamp" />
+        </div>
+        <!-- the bar: drag it (or scroll) from the research to the AI's advice -->
+        <div class="timeline">
+          <span>AI summary</span>
+          <div
+            id="timeline"
+            class="track off"
+            role="slider"
+            tabindex="0"
+            aria-label="From the AI summary to the AI advice"
+            aria-orientation="vertical"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <div class="fill"></div>
+            <div class="dot"></div>
+          </div>
+          <span class="toAdvice">AI advice</span>
+        </div>
         </div>
       </div>
     </div>
@@ -69,6 +101,7 @@
 
     <!-- my key (not on GitHub), then all the JavaScript -->
     <script src="config.js"></script>
+    <script src="personalities.js"></script>
     <script src="agent.js"></script>
   </body>
 </html>

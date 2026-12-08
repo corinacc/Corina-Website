@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lab 10 — Corina Chen</title>
+
+    <!-- Three folders deep, so three levels up to the stylesheet -->
+    <link rel="stylesheet" href="../../../style.css" />
+    <script src="../../../stars.js" defer></script>
+
+    <!-- p5.js, version 2.3.3. Every sketch page needs this line. -->
+    <script src="https://cdn.jsdelivr.net/npm/p5@2.3.3/lib/p5.min.js"></script>
+
+    <!-- personalities.js has to come BEFORE sketch.js -->
+    <script src="personalities.js"></script>
+    <!-- Your code. Keep this line last. -->
+    <script src="sketch.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="site-name" href="../../../index.html"
+        ><img src="../../../images/assets/logo.png" alt="Corina Chen"
+      /></a>
+      <nav>
+        <a href="../../../index.html">Home</a>
+        <a href="../../index.html">Projects</a>
+      </nav>
+    </header>
+
+    <main>
+      <a class="back" href="../index.html">BACK</a>
+
+      <h1>Lab 10</h1>
+      <p class="tagline">Lab 10 &middot; Designing for Change</p>
+
+      <!-- The canvas p5 creates gets placed right here. -->
+      <div id="sketch-holder"></div>
+
+      <h2>Notes</h2>
+
+      <h3>How to play</h3>
+      <ul>
+        <li>The creatures chase the red ball when it comes close.</li>
+        <li>
+          <strong>Click</strong> near them: they turn red and run away from the
+          mouse.
+        </li>
+        <li>
+          <strong>Press SPACE</strong>: the creatures near the red ball get
+          dizzy.
+        </li>
+      </ul>
+
+      <h3>What I added</h3>
+      <ul>
+        <li>
+          <strong>1. A dizzy state</strong><br />
+          I added <code>dizzy</code> to the list of states.
+          <em>Way in:</em> press SPACE, and every creature within 50 pixels of
+          the red ball gets dizzy. <em>While dizzy:</em> it turns pink and
+          stumbles around randomly
+
+          <em>Way out:</em> after 3 seconds it goes back to wandering.
+        </li>
+        <li>
+          <strong>2. A red ball that moves in a circle </strong><br />
+          The creatures now follow a red ball instead of the mouse. The ball
+          goes around the middle of the canvas in a circle. I only changed what
+          <code>draw()</code> gives the creatures as their target. Because the
+          target is now the ball, I made fleeing use the mouse directly, so
+          clicking still scares them away from the mouse.
+        </li>
+        <li>
+          <strong>3. A Shy personality </strong><br />
+          A new green kind of creature. It chases the target, but stops 70
+          pixels away and never touches it. I wrote a new
+          <code>Shy</code> class in <code>personalities.js</code> and added it
+          to the list in <code>randomPersonality()</code>.
+        </li>
+      </ul>
+
+      <p>
+        The git repo:
+        <a
+          href="https://github.com/corinacc/Corina-Website/tree/main/projects/iat-806/lab-10"
+          >Lab10</a
+        >
+      </p>
+    </main>
+
+    <footer>
+      <p><a class="back" href="../index.html">BACK</a></p>
+    </footer>
+  </body>
+</html>

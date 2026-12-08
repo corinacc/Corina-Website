@@ -77,16 +77,30 @@ button:disabled { opacity: 0.5; cursor: wait; }
 /* inner span handles the fade, outer span handles the floating */
 .t {
   display: inline-block;
-  transition: opacity 1.8s ease, transform 2.2s ease, filter 1.8s ease;
+  /* coming back (scrolling up): quick, all at once */
+  transition: opacity 0.6s ease, transform 0.8s ease, filter 0.6s ease, color 0.6s ease;
 }
-/* ---------- fade away over time 随时间消失 ---------- */
+/* ---------- leaving 随时间消失: first float up and take the drawer's color,
+   then fade out at the top ---------- */
 .w.gone .t {
+  color: var(--drawer);
+  transform: translate(calc(var(--gx) * 0.3), calc(var(--rise) * -1));
   opacity: 0;
-  transform: translate(var(--gx), -38px);
-  filter: blur(3px);
+  filter: blur(2px);
+  transition:
+    color 0.5s ease,
+    transform var(--up) ease-out,
+    opacity 0.8s ease var(--up), /* waits until it has floated up */
+    filter 0.8s ease var(--up);
 }
+
+/* --drawer (colour), --rise (how high), --up (how long) and the swim numbers
+   come from each word's personality: see personalities.js */
+.w { --drawer: #6b7480; --rise: 36px; --up: 1.4s; }
+
 /* ---------- the words the AI keeps: bold orange-red 加粗橙红色 ---------- */
 .w.red .t { color: var(--keep); font-weight: 700; }
+.w.red { animation: none; } /* the advice words stand still */
 .w.lifted { visibility: hidden; }
 
 /* ---------- the kept words become one sentence ---------- */
@@ -114,7 +128,6 @@ button:disabled { opacity: 0.5; cursor: wait; }
   transition: opacity 0.6s;
   pointer-events: none;
 }
-.finalLine.on { opacity: 1; }
 
 
 /* ---------- the layout: everything is fixed on the screen ----------
@@ -127,9 +140,9 @@ body { max-width: none; }
   bottom: 0;
   left: 0;
   right: 0;
-  max-width: 1400px;
+  max-width: 1800px; /* wide: the paper gets the extra room */
   margin: 0 auto;
-  padding: 16px;
+  padding: 12px 20px 36px; /* more room at the bottom, so the boxes don't touch the edge */
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -139,9 +152,63 @@ body { max-width: none; }
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(280px, 380px) 1fr; /* chat | paper */
+  grid-template-columns: minmax(280px, 380px) 1fr; /* chat (same size as before) | paper */
   gap: 16px;
 }
+/* right column: the paper, and the bar on its right */
+.paperPane { display: flex; gap: 10px; min-height: 0; }
+/* the bar, top to bottom: original research (top) -> AI advice (bottom) */
+.timeline {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center; /* the bar sits in the middle, top to bottom */
+  gap: 26px; /* room for the dot, so it never covers the words */
+  width: 64px;
+  padding: 18px 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--muted);
+}
+/* the track: a wide rounded bar. --v (0% to 100%) comes from agent.js */
+.timeline .track {
+  --v: 0%;
+  position: relative;
+  height: 55%; /* shorter than the paper */
+  width: 18px;
+  border-radius: 999px;
+  background: var(--line);
+  cursor: grab;
+  touch-action: none; /* dragging on a phone moves the dot, not the page */
+}
+.timeline .track:active { cursor: grabbing; }
+.timeline .track:focus-visible { outline: 2px solid var(--keep); outline-offset: 4px; }
+/* the part already passed turns red, from the top down */
+.timeline .fill {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--v);
+  border-radius: 999px;
+  background: var(--keep);
+}
+.timeline .dot {
+  position: absolute;
+  left: 50%;
+  top: var(--v);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #fff;
+  border: 4px solid var(--keep);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+  transform: translate(-50%, -50%);
+}
+/* while the AI is still deciding the order */
+.timeline .track.off { cursor: default; opacity: 0.4; }
+.timeline .track.off .dot { border-color: var(--muted); }
+.timeline .toAdvice { color: var(--keep); }
 /* invisible: only makes the page tall. 0 until there is a paper */
 #scroller { height: 0; }
 
@@ -157,17 +224,25 @@ body { max-width: none; }
   padding: 14px;
 }
 .chat { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-.msg { max-width: 88%; padding: 10px 14px; font-size: 14px; line-height: 1.45; border-radius: 18px; }
+.msg { max-width: 88%; padding: 10px 14px; font-size: 15px; line-height: 1.45; border-radius: 18px; }
 .msg.user { align-self: flex-end; background: #1fa96b; color: #fff; border-bottom-right-radius: 5px; }
 .msg.ai { align-self: flex-start; background: var(--bg); border-bottom-left-radius: 5px; }
-.msg.ai .who { display: block; font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 3px; }
-.msg.ai .advice { display: block; font-family: Newsreader, Georgia, serif; font-weight: 600; font-size: 17px; color: var(--keep); }
-.msg.ai .source { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.msg.ai .who { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 3px; }
+.msg.ai .advice { display: block; font-family: Newsreader, Georgia, serif; font-weight: 600; font-size: 18px; color: var(--keep); }
+.msg.ai .source { display: block; margin-top: 6px; font-size: 13px; color: var(--muted); }
 .msg.ai .source a { color: var(--ink); }
 .msg.err { color: #c2412d; }
+/* the search log: what the AI typed, where it looked, what it picked */
+.msg.ai .plan, .msg.ai .lib, .msg.ai .trace { display: block; }
+.msg.ai .plan { margin-bottom: 6px; }
+.msg.ai .lib { margin-top: 6px; font-weight: 600; }
+.msg.ai .trace { padding-left: 14px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+/* the name of each library / website, highlighted */
+.msg.ai .libname { color: var(--green); font-weight: 700; }
 /* the API key box, above the question box */
-.keyRow { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-.keyRow input { flex: 1; min-width: 0; font-size: 12.5px; padding: 7px 12px; border-radius: 999px; }
+.keyRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12px; }
+.keyRow select { font-size: 12.5px; padding: 6px 8px; border-radius: 999px; background: #fff; }
+.keyRow input { flex: 1 1 140px; min-width: 0; font-size: 12.5px; padding: 7px 12px; border-radius: 999px; }
 .keyRow a { color: var(--muted); white-space: nowrap; }
 .composer { display: flex; gap: 8px; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 5px 5px 5px 16px; }
 .composer input { flex: 1; min-width: 0; border: 0; padding: 8px 0; outline: none; background: transparent; }
@@ -176,27 +251,44 @@ body { max-width: none; }
 
 /* ---------- right: the paper ---------- */
 .empty { color: var(--muted); font: 14px Inter, sans-serif; text-align: center; padding-top: 22%; }
+/* the status in the middle of the paper area, while the AI works */
+.status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font: 500 16px Inter, sans-serif;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  z-index: 4;
+  animation: breathe 1.6s ease-in-out infinite alternate;
+}
+.status:empty { display: none; }
+@keyframes breathe { from { opacity: 0.35; } to { opacity: 1; } }
+.paper.waiting { visibility: hidden; } /* the paper is there, but not shown yet */
 
-/* the source, under the final sentence, after the words have landed */
-.finalSource {
+/* the stamp, under the final sentence, after the words have landed.
+   It starts big and tilted above the page, then thumps down. */
+.stamp {
   position: absolute;
   left: 50%;
-  top: 72%;
-  transform: translateX(-50%);
-  width: min(84%, 820px);
-  text-align: center;
-  font: 12.5px/1.5 Inter, sans-serif;
-  color: var(--muted);
+  top: 60%;
+  width: min(52%, 440px);
   opacity: 0;
-  transition: opacity 0.8s 0.4s;
+  transform: translateX(-50%) scale(1.9) rotate(-12deg);
+  transition: opacity 0.2s, transform 0.35s cubic-bezier(0.5, 0, 0.75, 0);
+  mix-blend-mode: multiply; /* looks like ink on the paper */
   pointer-events: none;
+  z-index: 4;
 }
-.finalSource.on { opacity: 1; pointer-events: auto; }
-.finalSource a { color: var(--ink); }
+.stamp.on { opacity: 0.92; transform: translateX(-50%) scale(1) rotate(-4deg); }
 
 /* phone: chat on top, paper below */
 @media (max-width: 760px) {
   .columns { grid-template-columns: 1fr; grid-template-rows: 38% 1fr; }
+  .timeline { width: 54px; font-size: 10.5px; }
 }
 
 /* BACK button: same look as the one on the rest of my site */
