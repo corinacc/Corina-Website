@@ -239,6 +239,9 @@ body { max-width: none; }
 .msg.ai .trace { padding-left: 14px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 /* the name of each library / website, highlighted */
 .msg.ai .libname { color: var(--green); font-weight: 700; }
+/* the QR code, above the key box */
+.qrRow { display: flex; align-items: center; gap: 12px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.qrRow img { width: 84px; height: 84px; flex: none; }
 /* the API key box, above the question box */
 .keyRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12px; }
 .keyRow select { font-size: 12.5px; padding: 6px 8px; border-radius: 999px; background: #fff; }
@@ -287,8 +290,15 @@ body { max-width: none; }
 
 /* phone: chat on top, paper below */
 @media (max-width: 760px) {
-  .columns { grid-template-columns: 1fr; grid-template-rows: 38% 1fr; }
+  /* minmax(0, 1fr): never wider than the screen */
+  .app { padding: 10px 12px 16px; }
+  .columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: 42% 1fr; gap: 10px; }
+  .chatPane, .paperPane { min-width: 0; }
+  .chatPane { padding: 10px; gap: 8px; }
+  .titleRow h1 { font-size: 18px; }
+  .paper { padding: 16px 18px; }
   .timeline { width: 54px; font-size: 10.5px; }
+  .qrRow { display: none; } /* already on a phone: no QR code */
 }
 
 /* BACK button: same look as the one on the rest of my site */

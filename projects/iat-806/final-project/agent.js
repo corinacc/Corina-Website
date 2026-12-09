@@ -182,8 +182,11 @@ function render() {
 function fitText() {
   const paper = $("paper");
   let size = 19;
+  // on a phone the box is small: the words may get tiny, so the whole
+  // summary still fits (the advice words grow again when they fly together)
+  const smallest = matchMedia("(max-width: 760px)").matches ? 5 : 10;
   paper.style.fontSize = size + "px";
-  while (paper.scrollHeight > paper.clientHeight && size > 10) {
+  while (paper.scrollHeight > paper.clientHeight && size > smallest) {
     size -= 0.5;
     paper.style.fontSize = size + "px";
   }
