@@ -5,7 +5,7 @@
 
 // Every paper is ONE piece of text: no parts (abstract, methods...).
 // paper.text    = what the AI reads (full paper, abstract, or web page)
-// paper.summary = what the screen shows: about 1000 words, under one heading
+// paper.summary = what the screen shows: about 800 words, under one heading
 const SUMMARY_TITLE = "Article Summary";
 const READ_CAP = 6000; // the AI reads up to this many words of a paper
 const $ = (id) => document.getElementById(id);
@@ -48,39 +48,29 @@ const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 async function makeAdvice(question, paper, key) {
   // the AI reads the paper ; the advice words must be on the screen
   const shown = paper.summary;
-  const same = shown === paper.text; // health website / made-up paper: the same text
+  const same = shown === paper.text; // health website: the same text
   const vocab = new Set(shown.split(/\s+/).map(norm));
-  // the advice must have a number in it ("2 eggs", "300 mg"),
-  // if there is any number in the text on screen
-  const hasNumber = (text) => /\d/.test(text);
-  const needNumber = hasNumber(shown);
+  const missingWords = (text) =>
+    text.split(/\s+/).filter((w) => norm(w) && !vocab.has(norm(w)));
+
+  // the advice written together with the summary: use it if it only uses summary words
+  if (paper.advice && !missingWords(paper.advice).length) return paper.advice;
+
   let prompt = `A user asked: "${question}"
 Read the article below. What advice would you give this user?
-Give a advice, made from words in the ${same ? "article" : "SUMMARY"} and less than 20 words.
-If the article gives a dose or an amount (how much, how often, how long, for example "2 apples", "300 mg", "daily", "8 weeks"), keep it in the advice, with the article's exact numbers.
-${AMOUNT_RULE} So the advice must answer the amount (for example: how many eggs a day).
-${
-  needNumber
-    ? `The advice MUST contain at least one number written in digits, copied from the ${same ? "article" : "summary"} (for example "2", "300 mg", "1.5", "8 weeks").
-`
-    : ""
-}
+${ADVICE_RULE.replace("your summary", `the ${same ? "article" : "SUMMARY"}`)}
 ARTICLE:
 ${paper.text}${same ? "" : `\n\nSUMMARY:\n${shown}`}`;
+  if (paper.advice)
+    prompt += `\n\nA first try was "${paper.advice}", but it used words that are not in the ${same ? "article" : "summary"}: ${missingWords(paper.advice).join(", ")}.`;
 
   let answer = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     answer = firstLine(await chat(prompt, key));
-    const missing = answer
-      .split(/\s+/)
-      .filter((w) => norm(w) && !vocab.has(norm(w)));
-    const noNumber = needNumber && !hasNumber(answer);
-    if (!missing.length && !noNumber) return answer;
-    // tell the AI which rule it broke and try again
-    if (missing.length)
-      prompt += `\n\nYour answer "${answer}" used words that are not in the article: ${missing.join(", ")}. Please use words from the ${same ? "article" : "summary"}.`;
-    if (noNumber)
-      prompt += `\n\nYour answer "${answer}" has no number. Put in a number in digits from the ${same ? "article" : "summary"}.`;
+    const missing = missingWords(answer);
+    if (!missing.length) return answer;
+    // tell the AI which words broke the rule and try again
+    prompt += `\n\nYour answer "${answer}" used words that are not in the article: ${missing.join(", ")}. Please use words from the ${same ? "article" : "summary"}.`;
   }
   // last resort: drop the words that are not in the paper
   return answer
@@ -272,7 +262,7 @@ function assemble() {
   });
 
   // when every word has landed, the words stay just as they are
-  // (same font, same size), and the stamp comes down under them
+  // the stamp comes down under them
   window._asmTimer = setTimeout(
     () => {
       $("stamp").classList.add("on");
@@ -389,10 +379,10 @@ function apply(t) {
       words.filter((w) => w.h3 === h3 && !w.red).every((w) => w.gone),
     );
   });
-  $("ptitle").classList.toggle("faded", t >= 76);
-  $("pauth").classList.toggle("faded", t >= 78); // the authority goes last
-  if (t >= 84 && !assembled) assemble();
-  if (t < 82 && assembled) unassemble();
+  $("ptitle").classList.toggle("faded", t >= 78);
+  $("pauth").classList.toggle("faded", t >= 82); // the authority goes last
+  if (t >= 98 && !assembled) assemble(); // near the end of the bar
+  if (t < 96 && assembled) unassemble();
 }
 
 function onScroll() {
@@ -491,27 +481,35 @@ async function chat(prompt, key) {
   const claude = p === PROVIDERS.anthropic;
   const messages = [{ role: "user", content: prompt }];
   let response;
-  try {
-    response = await fetch(p.url, {
-      method: "POST",
-      headers: claude
-        ? claudeHeaders(key)
-        : {
-            Authorization: `Bearer ${key}`,
-            "Content-Type": "application/json",
-          },
-      body: JSON.stringify(
-        claude
-          ? { model: p.model, max_tokens: 16000, messages }
-          : { model: p.model, messages },
-      ),
-    });
-  } catch (e) {
-    throw new Error(
-      `Could not reach ${p.name} (` +
-        e.message +
-        "). Check internet, ad blocker, or open the page through Live Server / GitHub Pages, not as a file.",
-    );
+  // ask up to 2 times: if the connection fails, wait 2 s and try once more
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      response = await fetch(p.url, {
+        method: "POST",
+        headers: claude
+          ? claudeHeaders(key)
+          : {
+              Authorization: `Bearer ${key}`,
+              "Content-Type": "application/json",
+            },
+        body: JSON.stringify(
+          claude
+            ? { model: p.model, max_tokens: 16000, messages }
+            : { model: p.model, messages },
+        ),
+      });
+      break;
+    } catch (e) {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+      throw new Error(
+        `Could not reach ${p.name} (` +
+          e.message +
+          "). Check internet, or wait a minute (too many requests)",
+      );
+    }
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error?.message || response.statusText);
@@ -531,8 +529,8 @@ async function chat(prompt, key) {
 const AMOUNT_RULE = `If the question has an amount or asks how much / how many / how often (for example "3 eggs a day"), the amount is the main point: look for data about amounts (how many, how much, per day, per week, dose-response), not only about whether it is good or bad.`;
 
 // THE one rule for what the screen shows: whatever the AI read
-// (full paper, abstract, health website, or nothing), it writes about 1000 words.
-const SUMMARY_WORDS = 1000;
+// (full paper, abstract, health website, or nothing), it writes about 800 words.
+const SUMMARY_WORDS = 800;
 const SUMMARY_RULE = `Write a summary of about ${SUMMARY_WORDS} words.
 - Use the text's own words and numbers as much as you can. If the text is shorter, fill in the rest yourself.
 - Keep the important numbers: doses, amounts, how often, how long, how many people, results.
@@ -540,6 +538,15 @@ const SUMMARY_RULE = `Write a summary of about ${SUMMARY_WORDS} words.
 - Short sentences: one idea per sentence, at most 25 words each. Do not join ideas with "and", "so", "because".
 - Only report what the study says, including its limits and the results that go against it. Never talk to the reader and never give advice ("you should...").
 - One plain string of sentences (no lists, no headings, no markdown).`;
+// the advice is written together with the summary, from the summary's own words
+const ADVICE_RULE = `Write one advice for the user, less than 20 words, made ONLY from words that are in your summary.
+- It has three parts, in this order:
+  1. the answer: what to do (for example "Eat salmon", "Limit eggs", "Avoid ...")
+  2. the amount, if the study gives one (how much, how often), with the exact numbers
+  3. the main benefit or harm (for example "lower heart disease risk")
+  For example: "Eat salmon two times per week; omega-3 lowers heart disease risk."
+- Never add a number that is not an amount (not the number of studies, people or years).
+- Do not just repeat a result of the study.`;
 // the only check: is it long enough? (at least half)
 const longEnough = (text) => text.split(/\s+/).length >= SUMMARY_WORDS / 2;
 
@@ -558,11 +565,12 @@ const LIBRARIES = [
   // ["PubMed", collectPubMed],
   // ["ClinicalTrials.gov", collectClinicalTrials],
   // not research: popular health websites, found by the AI's web search (slower, costs a little)
-  [
-    "Health websites (Mayo Clinic, Harvard Health, WebMD, Healthline)",
-    collectHealthSites,
-    50000,
-  ],
+  // turned off for testing makeAdvice. Remove // to use them again.
+  // [
+  //   "Health websites (Harvard Nutrition Source, NHS, NIH, Mayo Clinic)",
+  //   collectHealthSites,
+  //   50000,
+  // ],
 ];
 
 // set by findPaper / ask(), used by rankPapers
@@ -590,7 +598,7 @@ async function fetchWithTimeout(url, ms = 20000, options = {}) {
 }
 
 // keywords look like "apple consumption health NOT cider vinegar".
-// Round 1: the research libraries (no web), all AT THE SAME TIME.
+// Round 1: the research libraries, all AT THE SAME TIME.
 //   The AI reads all the titles together and picks one.
 // Round 2: only if no paper fits: the health websites (web search, slower, costs a little).
 // onLibrary(name, count, query, error) is called when each library is done.
@@ -602,7 +610,28 @@ async function findPaper(keywords, onLibrary = () => {}) {
       .trim()
       .split(/\s+/)
       .filter(Boolean);
-  const terms = words(want).slice(0, 5);
+  // filler words make the search too strict ("salmon AND per AND week")
+  const FILLER = new Set([
+    "a",
+    "an",
+    "the",
+    "of",
+    "and",
+    "or",
+    "to",
+    "for",
+    "in",
+    "on",
+    "per",
+    "day",
+    "week",
+    "daily",
+    "weekly",
+    "dose-response",
+  ]);
+  const terms = words(want)
+    .filter((w) => !FILLER.has(w.toLowerCase()))
+    .slice(0, 3);
   EXCLUDE = words(not).filter((w) => w.length > 2);
   // the paper must really be about this word (what the user asked about)
   const main = terms[0];
@@ -623,6 +652,7 @@ async function findPaper(keywords, onLibrary = () => {}) {
     "titles from the research libraries",
   );
   if (paper) return paper;
+  if (!web.length) return null; // health websites turned off
 
   trace("round", "⌕ No research paper fits. Searching health websites…");
   // the chat only names the websites: no query, no count, no titles
@@ -636,7 +666,7 @@ async function findPaper(keywords, onLibrary = () => {}) {
   // null = nothing found anywhere: ask() lets the AI write one
 }
 
-// search these libraries at the same time; give back their candidates, each title once
+// search these libraries at the same time
 async function searchLibraries(libraries, terms, main, onLibrary) {
   // a library that isn't done in time (25 s, health websites 50 s) is skipped,
   // so the user never waits too long
@@ -675,7 +705,7 @@ async function searchLibraries(libraries, terms, main, onLibrary) {
   });
 }
 
-// the AI picks; try its choices in order (a full paper can still turn out unusable)
+// the AI picks; try its choices in order
 async function pickAndOpen(candidates, main, what) {
   for (const c of (await rankPapers(candidates, main, what)).slice(0, 3)) {
     try {
@@ -724,6 +754,11 @@ ${lines}
 
 Only choose a paper whose main topic is "${main}", the thing the user asked about.
 A paper about a bigger group (for example "seafood" or "meat" when the user asked about one food) or about something else does not count.
+The paper must study what eating or taking it does to people's health or body. Papers about labels, marketing, shopping choices, farming, storage or food chemistry do not count.
+Only studies in HUMANS count. Studies in animals (mice, rats, fish) or in cells do not count.
+It must be the same form the user asked about: if they asked about eating salmon, fish oil or omega-3 supplements do not count; if they asked about apples, apple juice, extract or cider do not count.
+Papers mainly about pollutants, contamination or allergies do not count, unless the user asked about them.
+Put first the reviews and meta-analyses about health results (for example heart disease, brain, death, weight).
 Papers marked FULL TEXT can be read completely, the others only as an abstract. If a FULL TEXT paper fits about as well, put it first.
 WEB PAGE means a popular health website article, not a research paper.
 ${AMOUNT_RULE} So put first the papers that compare different amounts (dose-response, servings per day or week).
@@ -884,6 +919,8 @@ const countWords = (text) => text.split(/\s+/).filter(Boolean).length;
 // The AI decides what to read: it sees only the titles of the parts and how long
 // they are, and READ_CAP words in total. It says which parts, in what order,
 // and how many words of each (from the start of the part).
+// the AI's reading plan for the last full paper it opened (shown in the chat)
+let READ_PLAN = null;
 async function aiReadingPlan(parts) {
   const list = parts
     .map(
@@ -922,6 +959,13 @@ Return ONLY a JSON array of [part number, words] pairs, in the order you read th
       .sort((a, b) => parts[a[0]].order - parts[b[0]].order);
   }
   console.table(plan.map(([k, n]) => ({ part: parts[k].title, words: n })));
+  // remember it, so the chat can show it under "✓ Using"
+  READ_PLAN = {
+    read: plan.map(([k, n]) => ({ title: parts[k].title || "Part", words: n })),
+    skipped: parts
+      .filter((_, k) => !plan.some(([j]) => j === k))
+      .map((part) => part.title || "Part"),
+  };
   // the text the AI reads: each part it chose, with its heading as a signpost
   return plan
     .map(
@@ -988,7 +1032,6 @@ async function ncbiFetch(url, retry = true) {
   return ncbiFetch(url, false);
 }
 
-// the full text (XML) of an open-access paper, "PMC1234567" -> plain text
 async function readFullText(pmcid) {
   let xml = null;
   try {
@@ -1010,7 +1053,7 @@ async function readFullText(pmcid) {
   // }
   const { abstract, bodyWords, parts } = parseFullText(xml);
   // a real research paper: an abstract, and a body of at least 1500 words
-  if (!abstract || bodyWords < 1500) return null;
+  if (!abstract || bodyWords < 1000) return null;
   return aiReadingPlan(parts); // the AI decides what to read
 }
 
@@ -1304,12 +1347,12 @@ async function collectClinicalTrials(terms, main) {
 /* ---------- health websites (not research) ----------
    These sites have no open API and the browser can't read them directly,
    so the AI searches them for us (web search), and if one is picked,
-   opens that page and writes a summary of about 1000 words. */
+   opens that page and writes a summary of about 800 words. */
 const HEALTH_SITES = [
+  ["Harvard Nutrition Source", "hsph.harvard.edu"], // a page for every food (also nutritionsource.hsph...)
+  ["NHS", "nhs.uk"], // clear UK amounts
+  ["NIH Office of Dietary Supplements", "ods.od.nih.gov"], // amounts for nutrients
   ["Mayo Clinic", "mayoclinic.org"],
-  ["Harvard Health", "health.harvard.edu"],
-  ["WebMD", "webmd.com"],
-  ["Healthline", "healthline.com"],
 ];
 const HEALTH_DOMAINS = HEALTH_SITES.map(([, d]) => d);
 
@@ -1462,7 +1505,7 @@ Do not use markdown.`;
   return { list, query };
 }
 
-// the AI opens the page and writes a summary of about 1000 words
+// the AI opens the page and writes a summary of about 800 words
 async function readHealthPage(url, title, site) {
   const prompt = `Open and read this page: ${url}
 It is a ${site} article. A user asked: "${QUESTION}"
@@ -1496,7 +1539,7 @@ const STUDY_TYPES = [
   "Cohort Study",
   "Cross-Sectional Study",
 ];
-// a paper (full or only the abstract) -> about 1000 words, one piece of text
+// a paper (full or only the abstract) -> about 800 words, one piece of text
 async function summarize(paper, key) {
   const prompt = `A user asked: "${QUESTION}"
 Read this research paper: "${paper.title}".
@@ -1504,10 +1547,17 @@ Read this research paper: "${paper.title}".
 ${paper.text}
 
 ${SUMMARY_RULE}
-Return ONLY the summary.`;
+- Write the summary so that it already has the words the advice below needs (for example the food, "eat", the amount).
+
+${ADVICE_RULE}
+
+Return ONLY one JSON object: {"summary": "...", "advice": "..."}`;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const text = strip(await chat(prompt, key));
-    if (longEnough(text)) return text;
+    const raw = await chat(prompt, key);
+    const data = readJSON(raw, "{", "}");
+    const text = strip(String(data?.summary || ""));
+    if (longEnough(text))
+      return { text, advice: firstLine(String(data.advice || "")) };
   }
   return null;
 }
@@ -1518,7 +1568,9 @@ Make up a scientific research paper that answers this question, and write it as 
 The study must compare different amounts. Do not name real journals, real researchers or real institutions.
 ${SUMMARY_RULE}
 
-Return ONLY one JSON object: {"title": "...", "type": "...", "summary": "..."}
+${ADVICE_RULE}
+
+Return ONLY one JSON object: {"title": "...", "type": "...", "summary": "...", "advice": "..."}
 - type is one of: ${STUDY_TYPES.map((t) => `"${t}"`).join(", ")}.`;
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -1535,6 +1587,7 @@ Return ONLY one JSON object: {"title": "...", "type": "...", "summary": "..."}
       url: "",
       text, // nothing real to read: the made-up summary is all there is
       summary: text,
+      advice: firstLine(String(data.advice || "")),
     };
   }
   throw new Error("The AI could not write the paper. Try again.");
@@ -1671,14 +1724,17 @@ async function ask() {
   try {
     CURRENT_KEY = key;
     QUESTION = question;
+    READ_PLAN = null;
     // the AI decides the search words (every library is searched)
     const plan = await chat(
       `You will search research papers to answer this question: ${question}
 
-Give 2 to 4 English keywords to search with.
-The FIRST keyword must be the main thing the user asked about, in one word (for example: apple, magnesium, sleep).
+Give 3 English keywords to search with, in this order:
+1. the main thing the user asked about, in one word (for example: apple, salmon, magnesium)
+2. "consumption" for a food, or "intake" for a nutrient or supplement
+3. "health", or the one health problem the user named (for example: cholesterol, sleep)
+For example: salmon consumption health. Do not add more words (no "per", "week", "dose-response", "omega-3").
 If papers about a different thing use the same word, add NOT and those words at the end (for example, for eating apples: apple consumption health NOT cider vinegar).
-${AMOUNT_RULE} Then add an amount keyword (for example, for "3 eggs a day": egg intake dose-response cholesterol).
 
 Return only the keywords, on one line.`,
       key,
@@ -1717,17 +1773,22 @@ Return only the keywords, on one line.`,
     // 1. the full paper  2. only an abstract
     // 3. nothing at all: the AI writes the whole paper
     // each library, as soon as it answers
-    let found = await findPaper(keywords, (name, count, query, error) =>
-      add(
-        `<span class="libname">${escapeHtml(name)}</span>` +
-          (error
-            ? `: ✗ ${escapeHtml(error)}`
-            : count === null
-              ? "" // health websites: just the names
-              : `: ${count} result${count === 1 ? "" : "s"}` +
-                (query ? ` for “${short(query)}”` : "")),
-      ),
-    );
+    // test: open the page as index.html?makeup to skip the search
+    // and go straight to the made-up paper
+    const testMakeUp = new URLSearchParams(location.search).has("makeup");
+    let found = testMakeUp
+      ? null
+      : await findPaper(keywords, (name, count, query, error) =>
+          add(
+            `<span class="libname">${escapeHtml(name)}</span>` +
+              (error
+                ? `: ✗ ${escapeHtml(error)}`
+                : count === null
+                  ? "" // health websites: just the names
+                  : `: ${count} result${count === 1 ? "" : "s"}` +
+                    (query ? ` for “${short(query)}”` : "")),
+          ),
+        );
     trace = () => {};
     if (!found) {
       // nothing real was found: the AI writes the paper itself.
@@ -1743,17 +1804,29 @@ Return only the keywords, on one line.`,
         `:<br>${escapeHtml(found.title)}`,
       "lib",
     );
+    // full paper: what the AI chose to read, in its order, and what it skipped
+    if (found.fullText && READ_PLAN) {
+      add(
+        "I read: " +
+          READ_PLAN.read
+            .map((p) => `${escapeHtml(p.title)} (${p.words} words)`)
+            .join(" → "),
+      );
+      if (READ_PLAN.skipped.length)
+        add("I skipped: " + READ_PLAN.skipped.map(escapeHtml).join(", "));
+    }
     setStatus(
       found.fullText ? "Reading the full paper…" : "Reading the paper…",
     );
-    // the one rule: the screen shows about 1000 words, under "Article Summary".
+    // the one rule: the screen shows about 800 words, under "Article Summary".
     // A health website and a made-up paper are already written that way.
     if (!found.web && !found.ai) {
       setStatus("Summarizing…");
-      const text = await summarize(found, key);
-      if (!text)
+      const done = await summarize(found, key);
+      if (!done)
         throw new Error("The AI could not summarize the paper. Try again.");
-      found.summary = text;
+      found.summary = done.text;
+      found.advice = done.advice; // written together with the summary
     }
     setStatus("Writing advice…");
     // the advice uses only words that are on the screen (found.summary)
